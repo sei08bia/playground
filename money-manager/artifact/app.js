@@ -1577,7 +1577,8 @@ const csvForm = $("#csv-form");
 // メール由来の明細（利用通知・購入メール）と CSV の同じ利用を探す。
 // 購入メールの日付は受信日なので CSV の利用日と数日ずれる。カード不明（口座なし）の購入メールも対象
 function findMailTwin(it, accountId) {
-  const cands = allTx().filter((t) => (t.source === "gmail" || t.source === "receipt") && t.amount === it.amount && t.type === it.type &&
+  // 手で入れておいたカード払い（例: 椅子 49,302円）も、CSV の同じ利用と 1 件にまとめる
+  const cands = allTx().filter((t) => (t.source === "gmail" || t.source === "receipt" || (t.source === "manual" && t.account_id === accountId && accountId)) && t.amount === it.amount && t.type === it.type &&
     ((t.account_id || null) === accountId || (t.source === "receipt" && !t.account_id)) &&
     Math.abs(D.parse(t.date) - D.parse(it.date)) <= (t.source === "receipt" ? 5 : 3));
   return cands.sort((a, b) => Math.abs(D.parse(a.date) - D.parse(it.date)) - Math.abs(D.parse(b.date) - D.parse(it.date)))[0] || null;
