@@ -1058,7 +1058,8 @@ const ago = (s) => (s ? D.today() - D.parse(s) : null);
 const agoText = (s) => (s ? `前回 ${s.slice(5).replace("-", "/")}（${ago(s) === 0 ? "今日" : ago(s) + "日前"}）` : "まだ取り込んでいません");
 function todoItems() {
   const today = D.today(), [y, m, day] = D.parts(today), items = [];
-  const cards = accounts().filter((a) => a.kind === "card");
+  // ふだん使わないカード（dormant）は CSV の取り込みをお願いしない
+  const cards = accounts().filter((a) => a.kind === "card" && !a.dormant);
   for (const c of cards) {
     const last = lastCsv(c.id);
     // 請求額が確定する 12 日ごろ以降に、その月まだ取り込んでいなければお知らせ
