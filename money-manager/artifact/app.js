@@ -363,9 +363,34 @@ function netWorthHistory(accs) {
   return Object.values(points).slice(-24);
 }
 
+// 残高を手で更新しなくていいように、決まった動きをするものは見込みで進める
+// ・借入（奨学金など）: 毎月の返済日ごとに元金を減らす（利息は残高×年利÷12）
+// ・積立の口座（NISA）: 積立日ごとに積立額を足す（値動きはマネーフォワードのメールで直る）
+function autoAccounts(accs, today) {
+  return accs.map((a) => {
+    const from = a.updated_at ? D.parse(a.updated_at) : null;
+    if (!from || from >= today) return a;
+    if (a.kind === "loan" && Number(a.loan_payment) > 0 && Number(a.balance) > 0) {
+      let bal = Number(a.balance), n = 0;
+      for (const d of occurrences({ cycle: "monthly", billing_day: Number(a.loan_day) || 27 }, from + 1, today + 1)) {
+        const interest = Math.round((bal * (Number(a.loan_rate) || 0)) / 100 / 12);
+        bal = Math.max(0, bal - Math.max(0, Number(a.loan_payment) - interest)); n++;
+      }
+      return n ? { ...a, balance: bal, auto: `${a.updated_at} から返済 ${n} 回分を自動で反映` } : a;
+    }
+    const r = a.auto_contrib && recurring().find((x) => x.id === a.auto_contrib && x.active !== false);
+    if (r) {
+      const n = occurrences(r, from + 1, today + 1).length;
+      if (n) return { ...a, balance: Number(a.balance) + n * Number(r.amount), contributed: a.contributed != null ? Number(a.contributed) + n * Number(r.amount) : a.contributed,
+        auto: `${a.updated_at} から積立 ${n} 回分を自動で反映（値動きは含まない）` };
+    }
+    return a;
+  });
+}
+
 function dashboard() {
   const today = D.today();
-  const st = settings(), accs = accounts(), rec = recurring(), txs = allTx();
+  const st = settings(), accs = autoAccounts(accounts(), today), rec = recurring(), txs = allTx();
   const budget = budgetSummary(st, rec, txs, today);
   const cards = accs.filter((a) => a.kind === "card").map((a) => cardStatus(a, txs, today, S.bills.items.filter((b) => b.account_id === a.id)));
   const worth = netWorth(accs, cards);
@@ -597,6 +622,23 @@ function parseMail(sender, subject, body, receivedDate) {
   return { kind: "transaction", issuer, card_label: cardLabel(text), date, amount, description: merchant || `${issuer}のご利用`, refund, flash: /速報/.test(subject), ...(items.length > 1 ? { items } : {}) };
 }
 
+// ウィークリーメールの「預金・現金」「投資信託」などの合計を、mf_link を設定した口座に入れる（メールの方が新しいときだけ）
+function applyMfWeekly(text, date) {
+  let n = 0;
+  for (const a of S.accounts.items) {
+    if (!a.mf_link || a.archived) continue;
+    const m = text.match(new RegExp(a.mf_link.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\n?\\s*([0-9,]+)\\s*円"));
+    if (!m || (a.updated_at && a.updated_at > date)) continue;
+    const v = Number(m[1].replace(/,/g, ""));
+    if (!v) continue;
+    a.balance = v; a.updated_at = date;
+    a.history = [...(a.history || []).filter((h) => h.date !== date), { date, balance: v, contributed: a.contributed ?? null }].slice(-120);
+    n++;
+  }
+  if (n) save("accounts");
+  return n;
+}
+
 // 件名と送信元だけで、本文を取りに行く価値があるか判断する（Gmail の呼び出し回数を減らす）
 function worthFetching(sender, subject) {
   if (!issuerFor(sender)) return false;
@@ -793,7 +835,7 @@ async function syncGmail({ silent = false } = {}) {
   renderGmail();
   const st = settings();
   const since = D.fmt(D.today() - (Number(st.gmail_lookback_days) || 45)).replace(/-/g, "/");
-  const query = "{" + Object.keys(ISSUERS).map((d) => "from:" + d).join(" ") + "} after:" + since;
+  const query = "{" + Object.keys(ISSUERS).map((d) => "from:" + d).join(" ") + " from:moneyforward.com} after:" + since;
   const summary = { checked: 0, imported: 0, merged: 0, bills: 0, ignored: 0, no_account: 0, receipts: 0 };
   const touchedMonths = new Set();
   const at = new Date().toISOString();
@@ -813,6 +855,14 @@ async function syncGmail({ silent = false } = {}) {
       const dt = m.date ? new Date(m.date) : null;
       const received = dt && !isNaN(dt) ? D.fmt(D.ymd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate())) : null;
       const base = { id: m.id, date: received || "", sender: m.sender || "", subject: m.subject || "" };
+      // マネーフォワード ME のウィークリーメールの「資産状況」から、つないだ口座の残高を自動で更新する
+      if (/moneyforward\.com/i.test(m.sender || "") && /ウィークリーメール/.test(m.subject || "")) {
+        const full = await callGmail(mcp, "get_message", { messageId: m.id, messageFormat: "PLAIN_TEXT" });
+        const n = applyMfWeekly(String(full?.plaintextBody || "").normalize("NFKC"), received || D.fmt(D.today()));
+        summary.balances = (summary.balances || 0) + n;
+        logMail({ ...base, status: n ? "balance" : "ignored", detail: n ? `マネーフォワードの資産状況から ${n} 件の残高を更新` : "マネーフォワードのメール（更新する残高なし）" });
+        continue;
+      }
       if (!worthFetching(m.sender, m.subject)) { summary.ignored++; logMail({ ...base, status: "ignored", detail: "利用通知・請求額のメールではありません" }); continue; }
       const full = await callGmail(mcp, "get_message", { messageId: m.id, messageFormat: "PLAIN_TEXT" });
       const p = parseMail(full?.sender || m.sender, full?.subject || m.subject, full?.plaintextBody || "", received);
@@ -1024,10 +1074,17 @@ function todoItems() {
   }
   // 給料（25日）とカード・家賃の引き落とし（27日）が済んだ 28 日ごろに、月1回まとめて更新する
   const last28 = day >= 28 ? D.ymd(y, m, 28) : D.ymd(...D.addM(y, m, -1), 28);
-  const stale = accounts().filter((a) => a.kind !== "card" && (!a.updated_at || D.parse(a.updated_at) < last28 || /未入力/.test(a.note || "")));
+  // 自動で進む口座（返済スケジュールのある借入・マネーフォワード連携）は手で更新しなくていい。小さい口座は update_every 日ごと
+  const stale = accounts().filter((a) => {
+    if (a.kind === "card" || (a.kind === "loan" && Number(a.loan_payment) > 0)) return false;
+    if (/未入力/.test(a.note || "") || !a.updated_at) return true;
+    if (a.mf_link) return ago(a.updated_at) > 14;
+    if (Number(a.update_every) > 0) return ago(a.updated_at) > Number(a.update_every);
+    return D.parse(a.updated_at) < last28;
+  });
   items.push({ due: stale.length > 0, title: "口座・電子マネー・ポイントの残高を更新する", freq: "月1回（毎月28日ごろ）", goto: "assets",
     status: stale.length ? `更新が必要: ${stale.map((a) => a.name).join("、")}` : "すべて1か月以内に更新済み",
-    how: "各アプリで残高を見て「口座・資産」タブで入力。Claude に金額を伝えても入れてもらえます。" });
+    how: "ゆうちょと NISA はマネーフォワードの週1回のメールから自動で、奨学金は返済スケジュールから自動で更新されます。ここに出ているものだけ、各アプリで残高を見て「口座・資産」タブで入力するか、Claude に伝えてください。" });
   const [ps, pe] = periodBounds(today, settings().cycle_start_day);
   const unc = allTx().filter((t) => t.type === "expense" && t.category === "未分類" && inRange(t.date, ps, pe));
   if (unc.length) items.push({ due: true, title: `カテゴリが未分類の明細を確認する（${unc.length} 件）`, freq: "気づいたとき", goto: "transactions",
@@ -1625,7 +1682,7 @@ $("#csv-preview").addEventListener("click", () => uploadCsv(true));
 csvForm.addEventListener("submit", (e) => { e.preventDefault(); uploadCsv(false); });
 
 // ------------------------------------------------------------------ Gmail パネル
-const GMAIL_STATUS = { imported: "明細に追加", receipt: "購入メールから追加", merged: "既存の明細と同じ", bill: "請求額を反映", no_account: "カード未登録", ignored: "対象外" };
+const GMAIL_STATUS = { balance: "残高を更新", imported: "明細に追加", receipt: "購入メールから追加", merged: "既存の明細と同じ", bill: "請求額を反映", no_account: "カード未登録", ignored: "対象外" };
 function renderGmail() {
   const last = S.mail.lastSync, sum = last?.summary, st = settings();
   $("#gmail-status").innerHTML = syncing ? `<p>取り込み中です…</p>` : last
@@ -1668,10 +1725,11 @@ syncAccountFields();
 function renderAccounts() {
   syncAccountFields();
   const groups = {};
-  for (const a of accounts()) (groups[a.kind] ||= []).push(a);
+  for (const a of autoAccounts(accounts(), D.today())) (groups[a.kind] ||= []).push(a);
   $("#account-list").innerHTML = Object.keys(KIND_LABELS).filter((k) => groups[k]).map((k) => `<h3>${KIND_LABELS[k]}</h3><div class="list">${groups[k].map((a) => `
     <div class="item"><div class="with-av">${avatar(a)}<div><div class="title">${esc(a.name)}${PENSION.has(a.kind) ? '<span class="tag locked">60歳まで引出不可</span>' : ""}</div>
-      <div class="meta">${esc(a.institution || "")}${a.kind === "card" ? `　${a.closing_day === 31 ? "月末" : a.closing_day + "日"}締め・翌月${a.payment_day}日払い` : a.updated_at ? `　更新 ${esc(a.updated_at)}` : "　残高未入力"}</div></div></div>
+      <div class="meta">${esc(a.institution || "")}${a.kind === "card" ? `　${a.closing_day === 31 ? "月末" : a.closing_day + "日"}締め・翌月${a.payment_day}日払い` : a.updated_at ? `　更新 ${esc(a.updated_at)}` : "　残高未入力"}
+        ${a.mf_link ? '<span class="tag">マネーフォワードから自動</span>' : ""}${a.auto ? `<span class="tag" title="${esc(a.auto)}">自動で見込み反映</span>` : a.kind === "loan" && Number(a.loan_payment) > 0 ? '<span class="tag">返済スケジュールで自動</span>' : ""}${Number(a.update_every) >= 90 ? '<span class="tag">3か月ごとに更新</span>' : ""}</div></div></div>
       <div class="right">${a.kind === "card" ? (a.card_limit ? `枠 ${yen(a.card_limit)}` : "") : `<div class="title">${a.kind === "loan" ? "−" : ""}${yen(a.balance)}</div>${a.contributed != null ? `<div class="meta">元本 ${yen(a.contributed)}</div>` : ""}`}
         <div><button class="link-btn" data-edit-acc="${esc(a.id)}" type="button">編集</button><button class="link-btn danger" data-del-acc="${esc(a.id)}" type="button">${pendingDelete === a.id ? "本当に削除" : "削除"}</button></div></div></div>`).join("")}</div>`).join("")
     || `<p class="muted">まだ登録がありません。銀行口座・カード・NISA・iDeCo などを登録しましょう。</p>`;
