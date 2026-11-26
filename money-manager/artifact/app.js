@@ -1307,6 +1307,30 @@ $("#hero-worth").addEventListener("click", openAssets);
 $("#hero-worth").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openAssets(); } });
 $("#asset-dialog").addEventListener("click", (e) => { if (e.target.closest("[data-close]") || e.target === e.currentTarget) e.currentTarget.close(); });
 
+// 前の期間（給料日〜締め）ごとに、いくら使って、予算に対してどれだけ余裕があったか
+function renderReview(b) {
+  const sd = cycleDay(), txs = allTx();
+  const rows = previousPeriods(D.today(), sd, 3).map(([a, e]) => ({ a, e, spent: variableSpending(txs, a, e), has: txs.some((t) => inRange(t.date, a, e)) })).filter((r) => r.has);
+  if (!rows.length) { $("#review-card").hidden = true; return; }
+  $("#review-card").hidden = false;
+  const budget = b.variable_budget, goal = b.savings_goal || 0, max = Math.max(budget, ...rows.map((r) => r.spent), 1);
+  $("#review-card").innerHTML = `<div class="row-between wrap"><h2>${ico("calendar")}これまでの月（ふりかえり）</h2><span class="small muted">今の予算 ${yen(budget)} で比べています</span></div>
+    <div class="review">${rows.map((r) => {
+      const left = budget - r.spent, saved = goal + left;
+      return `<button type="button" class="review-row" data-review="${D.fmt(r.a)}">
+        <span class="rv-when">${md(D.fmt(r.a))}〜${md(D.fmt(r.e - 1))}</span>
+        <span class="rv-bar"><span class="rv-fill ${left < 0 ? "over" : ""}" style="width:${Math.min(100, (r.spent / max) * 100)}%"></span><span class="rv-mark" style="left:calc(${(budget / max) * 100}% - 1px)"></span></span>
+        <span class="rv-nums"><b>${yen(r.spent)}</b> 使った<br><span class="${left >= 0 ? "pos-ink" : "neg-ink"}">${left >= 0 ? `余裕 +${yen(left)}` : `予算オーバー ${yen(-left)}`}</span>${goal ? `<br><span class="muted">貯金できた目安 ${yen(Math.max(0, saved))}</span>` : ""}</span>
+      </button>`; }).join("")}</div>
+    <p class="small muted">縦線が予算。押すとその期間の明細を開きます。予算は設定を変えた月もあるので、今の金額で比べた目安です。</p>`;
+}
+document.addEventListener("click", (e) => {
+  const r = e.target.closest?.("[data-review]");
+  if (!r) return;
+  setTxPeriodFor(r.dataset.review);
+  showTab("transactions");
+});
+
 function renderDashboard() {
   renderTodos();
   fillIcons();
@@ -1394,6 +1418,7 @@ function renderDashboard() {
       ${c.limit ? `<div class="meta">枠 ${pct(c.limit_usage)} 使用</div>` : ""}</div></div>`).join("")}</div>`
     : `<p class="muted">カードが未登録です。<a href="#" data-goto="assets">登録する</a></p>`;
 
+  renderReview(b);
   lastAssets = `${renderAssets(d, w)}
     ${w.investments.length ? `<h3>運用成績</h3><div class="list">${w.investments.map((i) => `<div class="item"><div><div class="title">${esc(i.name)}</div><div class="meta">元本 ${yen(i.contributed)}</div></div><div class="right"><div>${yen(i.balance)}</div>${i.gain != null ? `<div class="meta ${i.gain < 0 ? "neg" : ""}">${i.gain >= 0 ? "+" : ""}${yen(i.gain)}（${i.gain_ratio != null ? (i.gain_ratio * 100).toFixed(1) : "-"}%）</div>` : ""}</div></div>`).join("")}</div>` : ""}
     <p class="small muted">生活防衛資金: すぐ使えるお金は生活費の <b>${d.emergency_fund.months_covered != null ? d.emergency_fund.months_covered.toFixed(1) : "-"}</b> か月分（目標 ${d.emergency_fund.target_months} か月 = ${yen(d.emergency_fund.target_amount)}）</p>`;

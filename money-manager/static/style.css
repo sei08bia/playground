@@ -408,3 +408,14 @@ dialog.form-sheet .form h2 { margin-right: 40px; font-size: 17px; color: var(--t
 .buffer-note b { color: var(--warning-ink); }
 .buffer-note.soft { background: var(--surface-2); color: var(--text-2); }
 .pace-verdict.buffer b { color: var(--warning-ink); }
+/* ふりかえり */
+.review { display: grid; gap: 8px; }
+.review-row { display: grid; grid-template-columns: 96px 1fr 150px; gap: 10px; align-items: center; text-align: left; width: 100%; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 10px; padding: 10px; cursor: pointer; font: inherit; }
+.review-row:hover { box-shadow: 0 0 0 2px var(--accent); }
+.rv-when { font-size: 13px; color: var(--text-2); font-weight: 600; }
+.rv-bar { position: relative; height: 14px; background: var(--surface-2); border-radius: 7px; }
+.rv-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 7px; }
+.rv-fill.over { background: var(--critical); }
+.rv-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); }
+.rv-nums { font-size: 12.5px; text-align: right; line-height: 1.5; }
+@media (max-width: 560px) { .review-row { grid-template-columns: 1fr; } .rv-nums { text-align: left; } }
