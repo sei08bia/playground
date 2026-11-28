@@ -62,6 +62,37 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .cancel,.del{padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:13px;flex:none}
 .songrow{display:flex;gap:8px}.songrow select{flex:1;min-width:0}
 .note{font-size:12px;color:var(--muted);margin:0}
+.tabhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tabinfo{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.tabbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:14px}
+.btn:hover{border-color:var(--accent)}.btn:disabled{opacity:.35;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:700}
+.btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.danger{color:var(--mute)}
+.follow{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+#tabview{display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow-y:auto;overflow-x:hidden}
+#tabview svg{display:block;width:100%;height:auto;touch-action:manipulation;cursor:pointer}
+#tabview .sl{stroke:var(--line);stroke-width:1}
+#tabview .bl{stroke:var(--muted);stroke-width:1}
+#tabview .bt{stroke:var(--line);stroke-width:1}
+#tabview .lbl{fill:var(--muted);font-family:var(--mono);font-size:11px}
+#tabview .bn{fill:var(--muted);font-family:var(--mono);font-size:10px}
+#tabview .nb{fill:var(--panel)}
+#tabview .nt{fill:var(--fg);font-family:var(--mono);font-size:12px;font-weight:500}
+#tabview .sus{stroke:var(--c-bass);stroke-width:3;opacity:.35;stroke-linecap:round}
+#tabview .n.now .nb{fill:var(--c-bass)}#tabview .n.now .nt{fill:#fff}
+#tabview .n.sel .nb{fill:var(--accent)}#tabview .n.sel .nt{fill:var(--accent-fg)}
+#tabview .loopbg{fill:var(--accent);opacity:.1}
+#tabview .cur{stroke:var(--accent);stroke-width:2}
+#tabtext{width:100%;min-height:10em;font-family:var(--mono);font-size:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;box-sizing:border-box}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.15);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.sheetin{max-width:720px;margin:0 auto;padding-block:12px;display:flex;flex-direction:column;gap:10px}
+.sheethead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.shrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.shlab{font-size:12px;color:var(--muted);width:3em}
+.seg{display:flex;gap:6px}
+.loopchip{font-size:12px}
 .how{font-size:13px;color:var(--muted);margin:0;padding-left:1.2em}
 @media (max-width:480px){.strip{grid-template-columns:6.2em 1fr auto}.vol{display:none}}
 </style>
@@ -95,6 +126,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       </div>
     </div>
     <div class="status" id="status"></div>
+    <button class="btn loopchip" id="loopoff" hidden>くり返しをやめる</button>
   </div>
 
   <div class="panel">
@@ -110,6 +142,37 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   </div>
 
   <div class="panel" id="strips"></div>
+
+  <div class="panel" id="tabpanel">
+    <div class="tabhead"><label class="lab">ベース TAB</label><span class="tabinfo" id="tabinfo"></span></div>
+    <div class="tabbtns">
+      <button class="btn primary" id="tabmake">TAB を作る</button>
+      <button class="btn" id="tabshift" hidden>小節線を1拍ずらす</button>
+      <button class="btn" id="tabcopy" hidden>テキストでコピー</button>
+      <button class="btn" id="tabredo" hidden>作りなおす</button>
+      <label class="follow" id="tabfollowlab" hidden><input type="checkbox" id="tabfollow" checked> 再生位置についていく</label>
+    </div>
+    <div class="status" id="tabstatus">分けたベースの音から、4弦ベース（E A D G）の TAB 譜の下書きを自動で作ります。</div>
+    <div id="tabview"></div>
+    <textarea id="tabtext" readonly hidden></textarea>
+    <p class="note" id="tabnote" hidden>自動で作った下書きです。数字をタップすると、弦・フレットの変更、削除、その音の確認、小節のくり返しができます。線の上の空いている所をタップすると音を足せます。直した内容はこの端末に保存されます。</p>
+  </div>
+
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheetin">
+      <div class="sheethead"><b id="sh-title"></b><button class="btn" id="sh-close">閉じる</button></div>
+      <div class="shrow"><span class="shlab">弦</span><span class="seg" id="sh-strings"></span></div>
+      <div class="shrow"><span class="shlab">音</span>
+        <button class="btn" id="sh-down">− 半音</button><button class="btn" id="sh-up">＋ 半音</button>
+        <button class="btn" id="sh-o-down">1オクターブ下</button><button class="btn" id="sh-o-up">1オクターブ上</button></div>
+      <div class="shrow"><span class="shlab">長さ</span><button class="btn" id="sh-short">短く</button><button class="btn" id="sh-long">長く</button></div>
+      <div class="shrow">
+        <button class="btn" id="sh-hear">TAB の音を鳴らす</button>
+        <button class="btn" id="sh-play">ここから再生</button>
+        <button class="btn" id="sh-loop">この小節をくり返す</button>
+        <button class="btn danger" id="sh-del">削除</button></div>
+    </div>
+  </div>
 
 </div>
 
@@ -183,6 +246,7 @@ $("pos").addEventListener("change",e=>{seeking=false;const p=e.target.value/1000
 
 const lvBuf=new Uint8Array(512);
 function tick(){
+  if(typeof tabTick==="function") tabTick();
   if(playing&&now()>=duration-0.02){pause();offset=0}
   if(!seeking){const t=now();$("cur").textContent=fmt(t);$("pos").value=duration?t/duration*1000:0}
   PARTS.forEach(p=>{const n=nodes[p.k],el=$("lv-"+p.k); if(!n||!playing){el.style.width="0";return}
@@ -201,11 +265,12 @@ function setBuffers(b,label){
   duration=Math.max(0,...Object.values(b).map(x=>x.duration));
   $("status").textContent=label; $("dur").textContent=fmt(duration); $("cur").textContent="0:00";
   $("play").disabled=!Object.keys(b).length; apply();
+  if(typeof tabOnSong==="function") tabOnSong();
 }
 // ---- songs: sample (files) + saved (IndexedDB)
 let songs=[];
 const DB="mixer-songs";
-function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore("songs",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("songs"))d.createObjectStore("songs",{keyPath:"id"});if(!d.objectStoreNames.contains("tabs"))d.createObjectStore("tabs",{keyPath:"id"})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function dbAll(){try{const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction("songs").objectStore("songs").getAll();q.onsuccess=()=>res(q.result.map(x=>({id:x.id,title:x.title,date:x.date,saved:true})));q.onerror=()=>rej(q.error)})}catch(e){return []}}
 async function dbGet(id){const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction("songs").objectStore("songs").get(id);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
 async function dbPut(rec){const d=await idb();return await new Promise((res,rej)=>{const t=d.transaction("songs","readwrite");t.objectStore("songs").put(rec);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
@@ -218,7 +283,8 @@ async function refreshList(selectId){
   const i=Math.max(0,songs.findIndex(s=>s.id===selectId)); $("song").value=i; $("del").hidden=!songs[i]?.saved;
   return i;
 }
-async function loadSong(i){const s=songs[i]; if(!s) return; $("del").hidden=!s.saved;
+let curSongId=null;
+async function loadSong(i){const s=songs[i]; if(!s) return; curSongId=s.id; $("del").hidden=!s.saved;
   $("status").textContent=s.title+" を読みこみ中…"; const b={};
   if(s.saved){ const rec=await dbGet(s.id); const c=ensureCtx();
     for(const p of PARTS){const a=rec.stems[p.k]; if(!a) continue; const n=a.length/2, buf=c.createBuffer(2,n,rec.sr);
@@ -295,11 +361,11 @@ async function separateFile(file){
     if(cancelFlag) return;
     ORDER.forEach(k=>{for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++) d[i]=d[i]/sumw[i]*std+mean}});
     endJob(); job(title,"できました。下で音量を変えて聞けます。",1);
-    setBuffers(out,title);
+    curSongId="tmp"; setBuffers(out,title);
     // save to this device (keep 3)
     try{
       const stems={}; for(const k of ORDER){const a=new Int16Array(2*len); for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++){const x=Math.max(-1,Math.min(1,d[i])); a[ch*len+i]=x*32767}} stems[k]=a}
-      const id="s"+Date.now(); await dbPut({id,title,date:Date.now(),sr:SR,stems});
+      const id="s"+Date.now(); await dbPut({id,title,date:Date.now(),sr:SR,stems}); if(curSongId==="tmp"){curSongId=id; if(typeof tabSaveAs==="function") tabSaveAs(id)}
       const all=(await dbAll()).sort((a,b)=>b.date-a.date); for(const x of all.slice(3)) await dbDel(x.id);
       await refreshList(id); $("jobstatus").textContent="できました。この端末に保存したので、次からは「曲をえらぶ」からすぐ聞けます。";
     }catch(e){$("jobstatus").textContent="できました（この端末への保存はできませんでした。ページを閉じると消えます）。"}
@@ -315,3 +381,4 @@ drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over"
 refreshList().then(loadSong);
 apply();
 </script>
+<script src="tab.js"></script>
