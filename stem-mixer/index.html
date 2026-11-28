@@ -52,6 +52,16 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:0}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .drop{border:1.5px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--muted);font-size:13px;cursor:pointer}
 .drop.over{border-color:var(--accent);color:var(--fg)}
+.drop{padding:22px 14px;font-size:14px}.drop b{color:var(--fg)}
+.drop.busy{opacity:.4;pointer-events:none}
+.job{display:flex;flex-direction:column;gap:6px}
+.jobhead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;min-width:0}
+.jobhead span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.cancel,.del{padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:13px;flex:none}
+.songrow{display:flex;gap:8px}.songrow select{flex:1;min-width:0}
+.note{font-size:12px;color:var(--muted);margin:0}
 .how{font-size:13px;color:var(--muted);margin:0;padding-left:1.2em}
 @media (max-width:480px){.strip{grid-template-columns:6.2em 1fr auto}.vol{display:none}}
 </style>
@@ -59,12 +69,24 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub">曲をボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
+    <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
+  </div>
+
+  <div class="panel">
+    <label class="lab">曲を入れる</label>
+    <div class="drop" id="drop" tabindex="0" role="button"><b>ここに曲のファイルをドラッグ</b><br>またはタップして選ぶ（mp3・m4a・wav など）</div>
+    <input type="file" id="files" accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg" hidden>
+    <div class="job" id="job" hidden>
+      <div class="jobhead"><span id="jobtitle"></span><button class="cancel" id="cancel">やめる</button></div>
+      <div class="bar"><i id="jobbar"></i></div>
+      <div class="status" id="jobstatus"></div>
+    </div>
+    <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、パソコンなら5〜15分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
   </div>
 
   <div class="panel">
     <label class="lab" for="song">曲をえらぶ</label>
-    <select id="song"></select>
+    <div class="songrow"><select id="song"></select><button class="del" id="del" hidden>削除</button></div>
     <div class="transport">
       <button class="play" id="play" aria-label="再生" disabled>▶</button>
       <div class="seek">
@@ -89,15 +111,6 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 
   <div class="panel" id="strips"></div>
 
-  <div class="panel">
-    <label class="lab">自分の曲をつかう</label>
-    <ol class="how">
-      <li>Claude との会話に曲のファイル（mp3 など）をドラッグして「分けて」と送る</li>
-      <li>Claude が6つに分けて、この画面の「曲をえらぶ」に追加する</li>
-    </ol>
-    <div class="drop" id="drop" tabindex="0">すでに分けたファイル（vocals.mp3, bass.mp3 など）があれば、ここに<br>まとめてドラッグ、またはタップして選ぶ</div>
-    <input type="file" id="files" accept="audio/*" multiple hidden>
-  </div>
 </div>
 
 <script>
@@ -111,7 +124,6 @@ let ctx=null, buffers={}, nodes={}, state={}, duration=0, startedAt=0, offset=0,
 PARTS.forEach(p=>state[p.k]={vol:100,mute:false,solo:false});
 
 function fmt(s){s=Math.max(0,s|0);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-function ensureCtx(){if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();}return ctx}
 
 // strips
 const stripsEl=$("strips");
@@ -181,44 +193,125 @@ function tick(){
 requestAnimationFrame(tick);
 
 // loading
+const SR=44100;
+function ensureCtx(){if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:SR})}catch(e){ctx=new (window.AudioContext||window.webkitAudioContext)()}}return ctx}
 async function decode(ab){const c=ensureCtx();return await new Promise((res,rej)=>c.decodeAudioData(ab,res,rej))}
-async function loadParts(getters,label){
-  const token=++loadToken; if(playing) pause(); stopSources(); buffers={}; offset=0; duration=0; $("play").disabled=true; apply();
-  $("status").textContent=label+" を読みこみ中…";
-  let done=0; const keys=Object.keys(getters);
-  await Promise.all(keys.map(async k=>{
-    try{const b=await decode(await getters[k]()); if(token!==loadToken) return; buffers[k]=b; duration=Math.max(duration,b.duration)}
-    catch(e){console.warn(k,e)}
-    done++; if(token===loadToken) $("status").textContent=`${label} を読みこみ中… ${done}/${keys.length}`;
-  }));
-  if(token!==loadToken) return;
-  const n=Object.keys(buffers).length;
-  $("status").textContent=n?`${label}（${n}パート）`:"読みこめませんでした。mp3 / wav / m4a のファイルか確かめてください。";
-  $("dur").textContent=fmt(duration); $("cur").textContent="0:00"; $("play").disabled=!n; apply();
+function setBuffers(b,label){
+  if(playing) pause(); stopSources(); buffers=b; offset=0;
+  duration=Math.max(0,...Object.values(b).map(x=>x.duration));
+  $("status").textContent=label; $("dur").textContent=fmt(duration); $("cur").textContent="0:00";
+  $("play").disabled=!Object.keys(b).length; apply();
 }
+// ---- songs: sample (files) + saved (IndexedDB)
 let songs=[];
-async function loadSong(i){const s=songs[i];
-  const g={}; PARTS.forEach(p=>g[p.k]=()=>fetch(`${s.dir}/${p.k}.mp3`).then(r=>{if(!r.ok) throw r.status;return r.arrayBuffer()}));
-  await loadParts(g,s.title)}
-fetch("songs.json").then(r=>r.json()).then(list=>{songs=list;
-  $("song").innerHTML=list.map((s,i)=>`<option value="${i}">${s.title.replace(/</g,"&lt;")}</option>`).join("");
-  let last=0; try{const v=localStorage.getItem("mixer-song");if(v!==null&&+v<list.length) last=+v}catch(e){}
-  $("song").value=last; loadSong(last);
-}).catch(()=>{$("status").textContent="曲の一覧を読みこめませんでした。ページを開きなおしてください。"});
-$("song").addEventListener("change",e=>{try{localStorage.setItem("mixer-song",e.target.value)}catch(_){} loadSong(+e.target.value)});
+const DB="mixer-songs";
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore("songs",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function dbAll(){try{const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction("songs").objectStore("songs").getAll();q.onsuccess=()=>res(q.result.map(x=>({id:x.id,title:x.title,date:x.date,saved:true})));q.onerror=()=>rej(q.error)})}catch(e){return []}}
+async function dbGet(id){const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction("songs").objectStore("songs").get(id);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+async function dbPut(rec){const d=await idb();return await new Promise((res,rej)=>{const t=d.transaction("songs","readwrite");t.objectStore("songs").put(rec);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+async function dbDel(id){const d=await idb();return await new Promise((res,rej)=>{const t=d.transaction("songs","readwrite");t.objectStore("songs").delete(id);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+async function refreshList(selectId){
+  let sample=[]; try{sample=await fetch("songs.json").then(r=>r.json())}catch(e){}
+  const saved=(await dbAll()).sort((a,b)=>b.date-a.date);
+  songs=[...saved,...sample];
+  $("song").innerHTML=songs.map((s,i)=>`<option value="${i}">${s.title.replace(/</g,"&lt;")}</option>`).join("");
+  const i=Math.max(0,songs.findIndex(s=>s.id===selectId)); $("song").value=i; $("del").hidden=!songs[i]?.saved;
+  return i;
+}
+async function loadSong(i){const s=songs[i]; if(!s) return; $("del").hidden=!s.saved;
+  $("status").textContent=s.title+" を読みこみ中…"; const b={};
+  if(s.saved){ const rec=await dbGet(s.id); const c=ensureCtx();
+    for(const p of PARTS){const a=rec.stems[p.k]; if(!a) continue; const n=a.length/2, buf=c.createBuffer(2,n,rec.sr);
+      for(let ch=0;ch<2;ch++){const d=buf.getChannelData(ch),src=a.subarray(ch*n,(ch+1)*n); for(let j=0;j<n;j++) d[j]=src[j]/32767}
+      b[p.k]=buf}
+  } else {
+    await Promise.all(PARTS.map(async p=>{try{b[p.k]=await decode(await fetch(`${s.dir}/${p.k}.mp3`).then(r=>{if(!r.ok) throw r.status;return r.arrayBuffer()}))}catch(e){}}));
+  }
+  setBuffers(b,s.title);
+}
+$("song").addEventListener("change",e=>loadSong(+e.target.value));
+$("del").addEventListener("click",async()=>{const s=songs[+$("song").value]; if(!s?.saved) return;
+  if($("del").dataset.armed!=="1"){$("del").dataset.armed="1";$("del").textContent="本当に削除";setTimeout(()=>{$("del").dataset.armed="";$("del").textContent="削除"},3000);return}
+  $("del").dataset.armed="";$("del").textContent="削除"; await dbDel(s.id); loadSong(await refreshList())});
 
-function useFiles(fileList){
-  const g={}; for(const f of fileList){const name=f.name.toLowerCase();
-    const p=PARTS.find(p=>name.includes(p.k)); if(p) g[p.k]=()=>f.arrayBuffer();}
-  if(!Object.keys(g).length){$("status").textContent="ファイル名に vocals / drums / bass / guitar / piano / other が入っているものを選んでください。";return}
-  loadParts(g,"選んだファイル");
+// ---- separation (Demucs 6 parts, runs in Web Workers)
+const SEG=343980, STRIDE=Math.floor(SEG*0.75);
+let modelBytes=null, cancelFlag=false, workers=[];
+async function getModel(onp){
+  if(modelBytes) return modelBytes;
+  const parts=[]; let got=0, total=59981993;
+  for(let i=0;i<5;i++){const r=await fetch(`model/part${i}.wasm`); if(!r.ok) throw new Error("AIのデータを読みこめませんでした");
+    const rd=r.body.getReader(), chunks=[]; for(;;){const {done,value}=await rd.read(); if(done) break; chunks.push(value); got+=value.length; onp(got/total)}
+    parts.push(...chunks)}
+  const all=new Uint8Array(got); let o=0; for(const c of parts){all.set(c,o);o+=c.length}
+  return modelBytes=all;
+}
+function job(title,status,frac){$("job").hidden=false;$("jobtitle").textContent=title;$("jobstatus").textContent=status;$("jobbar").style.width=(frac*100).toFixed(1)+"%"}
+function endJob(){$("drop").classList.remove("busy"); workers.forEach(w=>w.terminate()); workers=[]}
+$("cancel").addEventListener("click",()=>{cancelFlag=true; endJob(); $("job").hidden=true});
+async function separateFile(file){
+  cancelFlag=false; $("drop").classList.add("busy");
+  const title=file.name.replace(/\.[^.]+$/,"");
+  try{
+    job(title,"曲を読みこみ中…",0);
+    const ab=await decode(await file.arrayBuffer());
+    let L0=ab.getChannelData(0), R0=ab.numberOfChannels>1?ab.getChannelData(1):L0;
+    if(ab.sampleRate!==SR){ // resample
+      const oc=new OfflineAudioContext(2,Math.ceil(ab.duration*SR),SR), s=oc.createBufferSource(); s.buffer=ab; s.connect(oc.destination); s.start();
+      const rb=await oc.startRendering(); L0=rb.getChannelData(0); R0=rb.getChannelData(1)}
+    const len=L0.length;
+    let mean=0; for(let i=0;i<len;i++) mean+=(L0[i]+R0[i])/2; mean/=len;
+    let v=0; for(let i=0;i<len;i++){const d=(L0[i]+R0[i])/2-mean; v+=d*d} const std=Math.sqrt(v/(len-1))+1e-8;
+    const model=await getModel(f=>job(title,`AIを準備中…（初回だけ約70MBを読みこみます） ${Math.round(f*100)}%`,0));
+    if(cancelFlag) return;
+    const offsets=[]; for(let o=0;o<len;o+=STRIDE) offsets.push(o);
+    const w=new Float32Array(SEG); for(let i=0;i<SEG;i++) w[i]=i<SEG/2?(i+1):(SEG-i); const wm=Math.max(...w.subarray(SEG/2-2,SEG/2+2)); for(let i=0;i<SEG;i++) w[i]/=wm;
+    const sumw=new Float32Array(len); for(const o of offsets){const n=Math.min(SEG,len-o); for(let i=0;i<n;i++) sumw[o+i]+=w[i]}
+    const c=ensureCtx(), out={}; PARTS.forEach(p=>out[p.k]=c.createBuffer(2,len,SR));
+    const ORDER=["drums","bass","other","vocals","guitar","piano"];
+    const nW=Math.max(1,Math.min(4,Math.floor((navigator.hardwareConcurrency||2)/2),navigator.deviceMemory&&navigator.deviceMemory<=4?1:4));
+    job(title,"AIを起動中…",0);
+    const base=new URL(".",location.href).href;
+    workers=await Promise.all(Array.from({length:nW},()=>new Promise((res,rej)=>{const wk=new Worker("worker.js");
+      wk.onmessage=e=>{if(e.data.type==="ready") res(wk); else if(e.data.type==="error") rej(new Error(e.data.message))};
+      wk.onerror=e=>rej(new Error(e.message||"worker error"));
+      wk.postMessage({type:"init",base,model:model.slice()})})));
+    if(cancelFlag) return;
+    let next=0, done=0; const t0=performance.now();
+    await new Promise((resolve,reject)=>{
+      const feed=wk=>{ if(cancelFlag) return resolve(); if(next>=offsets.length) return; const id=next++, o=offsets[id], n=Math.min(SEG,len-o);
+        const mix=new Float32Array(2*SEG); for(let i=0;i<n;i++){mix[i]=(L0[o+i]-mean)/std; mix[SEG+i]=(R0[o+i]-mean)/std}
+        wk.onmessage=e=>{const d=e.data; if(d.type==="error") return reject(new Error(d.message));
+          const r=d.out;
+          ORDER.forEach((k,si)=>{for(let ch=0;ch<2;ch++){const dst=out[k].getChannelData(ch), src=r.subarray((si*2+ch)*SEG,(si*2+ch)*SEG+n);
+            for(let i=0;i<n;i++) dst[o+i]+=src[i]*w[i]}});
+          done++; const el=(performance.now()-t0)/1000, rem=el/done*(offsets.length-done);
+          job(title,`分けています… ${done}/${offsets.length}　残り約${rem>90?Math.round(rem/60)+"分":Math.max(1,Math.round(rem))+"秒"}`,done/offsets.length);
+          if(done===offsets.length) resolve(); else feed(wk)};
+        wk.postMessage({type:"run",id,mix},[mix.buffer])};
+      job(title,`分けています… 0/${offsets.length}`,0);
+      workers.forEach(feed);
+    });
+    if(cancelFlag) return;
+    ORDER.forEach(k=>{for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++) d[i]=d[i]/sumw[i]*std+mean}});
+    endJob(); job(title,"できました。下で音量を変えて聞けます。",1);
+    setBuffers(out,title);
+    // save to this device (keep 3)
+    try{
+      const stems={}; for(const k of ORDER){const a=new Int16Array(2*len); for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++){const x=Math.max(-1,Math.min(1,d[i])); a[ch*len+i]=x*32767}} stems[k]=a}
+      const id="s"+Date.now(); await dbPut({id,title,date:Date.now(),sr:SR,stems});
+      const all=(await dbAll()).sort((a,b)=>b.date-a.date); for(const x of all.slice(3)) await dbDel(x.id);
+      await refreshList(id); $("jobstatus").textContent="できました。この端末に保存したので、次からは「曲をえらぶ」からすぐ聞けます。";
+    }catch(e){$("jobstatus").textContent="できました（この端末への保存はできませんでした。ページを閉じると消えます）。"}
+  }catch(e){ console.error(e); endJob(); job(title,"分けられませんでした: "+e.message+"。ほかのファイルで試すか、パソコンで開いてみてください。",0) }
 }
 const drop=$("drop");
 drop.addEventListener("click",()=>$("files").click());
 drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("files").click()}});
-$("files").addEventListener("change",e=>useFiles(e.target.files));
+$("files").addEventListener("change",e=>{if(e.target.files[0]) separateFile(e.target.files[0]); e.target.value=""});
 drop.addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("over")});
 drop.addEventListener("dragleave",()=>drop.classList.remove("over"));
-drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over");useFiles(e.dataTransfer.files)});
+drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over");const f=e.dataTransfer.files[0]; if(f) separateFile(f)});
+refreshList().then(loadSong);
 apply();
 </script>

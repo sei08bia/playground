@@ -1,2 +1,5 @@
 songs/*
 !songs/sample/
+model/
+ort/
+*.onnx

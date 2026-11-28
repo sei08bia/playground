@@ -24,7 +24,7 @@ wav = torch.from_numpy(np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).T.cop
 ref = wav.mean(0); m, s = ref.mean(), ref.std() + 1e-8
 torch.set_num_threads(os.cpu_count())
 with torch.no_grad():
-    stems = apply_model(model, ((wav - m) / s)[None], shifts=1, overlap=0.25, progress=True)[0] * s + m
+    stems = apply_model(model, ((wav - m) / s)[None], shifts=0, overlap=0.25, progress=True)[0] * s + m
 for name, st in zip(model.sources, stems):
     pcm = st.clamp(-1, 1).T.contiguous().numpy().astype(np.float32).tobytes()
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", str(sr), "-i", "-",

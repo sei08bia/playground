@@ -1,14 +1,20 @@
 # パート別ミキサー
 
-曲を6つのパート（vocals, drums, bass, guitar, piano, other）に分け、パートごとに音量を変えて聞くツール。
+曲のファイルを画面に入れると、ブラウザの中で6つのパート（vocals, drums, bass, guitar, piano, other）に分け、パートごとに音量を変えて聞けるツール。曲は外に送られない。
 
-- `index.html` … ミキサー画面（claude.ai のアーティファクトとして公開）。`songs.json` の曲を読みこむ
-- `separate.py` … 曲を分ける。モデルは Demucs の HTDemucs 6ソース版（Hugging Face `adefossez/HTDemucs-6s` の `5c90dfd2.json` と `5c90dfd2.safetensors` を同じフォルダに置く）
+- `index.html` … 画面。曲を読みこみ、約7.8秒ずつに区切って `worker.js` に渡し、結果を重ねてつなぐ。分けた曲は IndexedDB に3曲まで保存
+- `worker.js` … STFT / 逆STFT（JavaScript）と、ONNX Runtime Web (wasm) での Demucs 本体の実行
+- `export_core.py` … Demucs の HTDemucs 6ソース版から、STFT を除いた本体を ONNX に書き出す（Hugging Face `adefossez/HTDemucs-6s` の `5c90dfd2.json` と `5c90dfd2.safetensors` を使う）
+- `to_half.py` … 重みを fp16 で保存し、読みこみ時に fp32 へ Cast する形に変換（約60MB）
+- `separate.py` … 同じことを Python で行う（確認用）
 - `make_sample.py` … お試し用の短い曲（合成）を作る
 
+## 公開に必要なファイル（リポジトリには入れていない）
+
 ```bash
-pip install demucs torch safetensors
-python3 separate.py song.mp3 songs/<id>
+python3 export_core.py && python3 to_half.py
+split -b 12000000 -d -a 1 core16.onnx model/part   # part0..part4 → それぞれ .wasm の名前に変える（配信できる形式のため）
+# ort/ に onnxruntime-web@1.20.1 の dist から ort.wasm.min.js, ort-wasm-simd-threaded.mjs, ort-wasm-simd-threaded.wasm を置く
 ```
 
-分けた曲を `songs.json` に追加して、アーティファクトを公開しなおす。著作権のある曲を分けたファイルはこのリポジトリに入れない。
+著作権のある曲を分けたファイルはこのリポジトリに入れない。
