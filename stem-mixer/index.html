@@ -100,6 +100,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 6</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -396,7 +397,17 @@ let tab = null, sel = -1, loop = null, tabRows = [], tabLayout = null, lastRow =
 const nameOf = m => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 const yieldUI = () => new Promise(r => setTimeout(r, 0));
 
+function manualMono(buf, sr) {
+  const r = buf.sampleRate / sr, n = Math.floor(buf.length / r), out = new Float32Array(n), ch = buf.numberOfChannels;
+  const d = []; for (let c = 0; c < ch; c++) d.push(buf.getChannelData(c));
+  const w = Math.max(1, Math.round(r));
+  for (let i = 0; i < n; i++) { const st = Math.floor(i * r); let s = 0, k = 0; for (let j = 0; j < w && st + j < buf.length; j++, k++) for (let c = 0; c < ch; c++) s += d[c][st + j]; out[i] = k ? s / (k * ch) : 0; }
+  return out;
+}
 async function renderMono(buf, sr) {
+  try { return await renderMonoOffline(buf, sr); } catch (e) { console.warn("offline render failed", e); return manualMono(buf, sr); }
+}
+async function renderMonoOffline(buf, sr) {
   const oc = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * sr)), sr);
   const s = oc.createBufferSource(); s.buffer = buf; s.connect(oc.destination); s.start();
   return (await oc.startRendering()).getChannelData(0);
@@ -516,16 +527,18 @@ async function buildTab() {
   if (!buffers.bass) { $("tabstatus").textContent = "ベースのパートがありません。先に曲を入れて分けてください。"; return; }
   $("tabmake").disabled = true;
   try {
-    const st = $("tabstatus"); st.textContent = "ベースの音を調べています… 0%";
+    const st = $("tabstatus"); st.textContent = "ベースの音を調べています… 0%"; let stage = "準備";
+    try {
     const sr = 8000, hop = 96, fps = sr / hop;
-    const bx = await renderMono(buffers.bass, sr);
+    stage = "ベースの音の変換"; const bx = await renderMono(buffers.bass, sr);
+    stage = "音の高さの検出";
     const p = await detectPitch(bx, sr, hop, f => st.textContent = `ベースの音を調べています… ${Math.round(f * 100)}%`);
     let raw = makeNotes(p, 1 / fps);
-    st.textContent = "テンポと拍を調べています…"; await yieldUI();
+    stage = "テンポと拍"; st.textContent = "テンポと拍を調べています…"; await yieldUI();
     const src = buffers.drums || buffers.bass, dx = await renderMono(src, 11025), env = onsetEnv(dx, 11025, 128);
     let { beats, period } = trackBeats(env, 11025 / 128);
     beats = extendBeats(beats, period, duration);
-    tab = { beats, shift: 0, notes: [] };
+    stage = "音符の整理"; tab = { beats, shift: 0, notes: [] };
     // quantize to 16ths
     const bySlot = new Map();
     for (const r of raw) { const g = Math.round(timeToSlot(r.t0)), g1 = Math.max(g + 1, Math.round(timeToSlot(r.t1)));
@@ -536,7 +549,8 @@ async function buildTab() {
     // downbeat: where bass notes land most on bar starts
     let bestSh = 0, bestV = -1; for (let sh = 0; sh < 4; sh++) { let v = 0; for (const nt of tab.notes) { const r = ((nt.s - sh * 4) % 16 + 16) % 16; v += r === 0 ? 2 : r === 8 ? 1 : 0; } if (v > bestV) { bestV = v; bestSh = sh; } }
     tab.shift = bestSh;
-    sel = -1; loop = null; drawTab(); saveTab();
+    stage = "TAB の表示"; sel = -1; loop = null; drawTab(); saveTab();
+    } catch (e) { throw new Error(`【${stage}】で止まりました: ${e && e.message || e}`); }
     st.textContent = `できました（${tab.notes.length}音）。おかしい所はタップして直してください。`;
   } catch (e) { console.error(e); $("tabstatus").textContent = "TAB を作れませんでした: " + (e && e.message || e); }
   $("tabmake").disabled = false;
