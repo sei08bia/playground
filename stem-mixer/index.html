@@ -110,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 14</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 15</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -159,6 +159,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
     <div class="tabhead"><label class="lab">ベース TAB</label><span class="tabinfo" id="tabinfo"></span></div>
     <div class="tabbtns">
       <button class="btn primary" id="tabmake">TAB を作る</button>
+      <span class="seg" id="tabmode" hidden><button class="btn on" id="mode-play">タップで再生</button><button class="btn" id="mode-edit">タップで直す</button></span>
       <button class="btn" id="tabstrings" hidden>5弦にする</button>
       <button class="btn" id="tabcopy" hidden>テキストでコピー</button>
       <button class="btn" id="tabredo" hidden>作りなおす</button>
@@ -733,7 +734,7 @@ const rowH = () => STR.length > 4 ? 285 : 265;
 function drawTab() {
   const view = $("tabview"), keepTop = view.scrollTop; view.innerHTML = ""; tabRows = []; lastRow = -1;
   const has = !!tab;
-  ["gridbtns", "tabstrings", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
+  ["gridbtns", "tabmode", "tabstrings", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
   $("tabmake").hidden = has; $("tabtext").hidden = true;
   if (!has) { $("tabinfo").textContent = ""; return; }
   if (!window.Vex) { $("tabstatus").textContent = "楽譜を描く部品を読みこめませんでした。ページを開き直してください。"; return; }
@@ -819,10 +820,26 @@ function slotX(row, g) {
   for (let k = 0; k < xs.length - 1; k++) { const a = xs[k], b = xs[k + 1]; if (g >= a.s && g < b.s) return a.x + (b.x - a.x) * (g - a.s) / (b.s - a.s); }
   return null;
 }
+let editMode = false;
+function setMode(ed) { editMode = ed; $("mode-play").classList.toggle("on", !ed); $("mode-edit").classList.toggle("on", ed); if (!ed) closeSheet();
+  $("tabnote").textContent = ed ? "直すモード: 音符や TAB の数字をタップすると、弦・フレットの変更、削除、その音の確認、小節のくり返しができます。休符をタップすると、そこに音を足せます（TAB の線の上の休符の位置をタップすると、その弦に足せます）。直した内容はこの端末に保存されます。"
+    : "再生モード: 楽譜や TAB をタップすると、その音から再生します。直したいときは「タップで直す」に切り替えてください。"; try { localStorage.setItem("mixer-tabmode", ed ? "edit" : "play"); } catch (_) { } }
+$("mode-play").onclick = () => setMode(false); $("mode-edit").onclick = () => setMode(true);
+async function playFromSlot(s) {
+  const t = Math.max(0, slotTime(s) - 0.05); if (loop && (s < loop.s0 || s >= loop.s1)) stopLoop();
+  const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(Math.min(t, Math.max(0, duration - 0.1)));
+}
 function onTabClick(e, r) {
-  const g = e.target.closest && e.target.closest(".vn");
-  if (g) { openSheet(+g.dataset.i); return; }
   const row = tabRows[r]; if (!row.drawn) return;
+  const g = e.target.closest && e.target.closest(".vn");
+  if (!editMode) {
+    if (g) { playFromSlot(tab.notes[+g.dataset.i].s); return; }
+    const rc0 = row.div.getBoundingClientRect(), px0 = e.clientX - rc0.left;
+    const bar0 = row.bars.find(b => px0 >= b.x0 && px0 < b.x1); if (!bar0 || !bar0.ev.length) return;
+    let best0 = null; for (const ev of bar0.ev) { const d = Math.abs(ev.sn.getAbsoluteX() + 6 - px0); if (!best0 || d < best0.d) best0 = { d, ev }; }
+    playFromSlot(best0.ev.s); return;
+  }
+  if (g) { openSheet(+g.dataset.i); return; }
   const rc = row.div.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
   const bar = row.bars.find(b => px >= b.x0 && px < b.x1); if (!bar) return;
   let best = null; for (const ev of bar.ev) { const d = Math.abs(ev.sn.getAbsoluteX() + 6 - px); if (!best || d < best.d) best = { d, ev }; }
@@ -948,6 +965,7 @@ $("tabcopy").onclick = async () => { const txt = tabText(), ta = $("tabtext"); t
 let rsT = 0; window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setTimeout(() => { if (tab) { const keep = sel; drawTab(); sel = keep; refreshSel(); } }, 200); });
 
 // ---------- playback follow ----------
+(() => { let m = "play"; try { m = localStorage.getItem("mixer-tabmode") || "play"; } catch (_) { } setMode(m === "edit"); })();
 let clickNext = -1, clickFrom = null;
 function beep(when, strong) { const c = ctx, o = c.createOscillator(), g = c.createGain(); o.type = "square"; o.frequency.value = strong ? 1600 : 1100;
   g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(strong ? 0.35 : 0.22, when + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
