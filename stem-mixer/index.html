@@ -100,7 +100,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 7</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 8</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -690,7 +690,7 @@ function tabTick() {
   if (!tab || !tabRows.length) return;
   const g = timeToSlot(now()), L = tabLayout, r = Math.floor((g - L.b0) / 16 / L.bpr);
   if (lastRow !== r) { if (tabRows[lastRow]) tabRows[lastRow].cur.setAttribute("visibility", "hidden"); lastRow = r;
-    if (tabRows[r] && playing && $("tabfollow").checked) { const v = $("tabview"), sv = tabRows[r].svg; v.scrollTo({ top: sv.offsetTop - v.offsetTop - 8, behavior: "smooth" }); } }
+    if (tabRows[r] && playing && $("tabfollow").checked) { const v = $("tabview"), sv = tabRows[r].svg; const prev = tabRows[r - 1] ? tabRows[r - 1].svg : sv; v.scrollTo({ top: v.scrollTop + prev.getBoundingClientRect().top - v.getBoundingClientRect().top - 4, behavior: "smooth" }); } }
   const row = tabRows[r]; if (row) { const x = L.lab + (g - row.rs) * L.sw; row.cur.setAttribute("x1", x); row.cur.setAttribute("x2", x); row.cur.setAttribute("visibility", playing || offset > 0 ? "visible" : "hidden"); }
   const gi = Math.floor(g);
   tab.notes.forEach(n => n._g && n._g.classList.toggle("now", playing && gi >= n.s && gi < n.s + n.len));
