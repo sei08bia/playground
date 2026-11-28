@@ -97,6 +97,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .shlab{font-size:12px;color:var(--muted);width:3em}
 .seg{display:flex;gap:6px}
 .loopchip{font-size:12px}
+.master{display:grid;grid-template-columns:auto 1fr 3.2em;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.tapbox{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--accent);border-radius:10px}
+.tapbtn{width:100%;padding:22px 12px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-fg);font:inherit;font-weight:700;font-size:17px;cursor:pointer;touch-action:manipulation;user-select:none}
+.tapbtn small{font-weight:400;font-size:12px;opacity:.85}
+.tapbtn.hit{filter:brightness(1.25)}
+.tapinfo{font-family:var(--mono);font-size:13px;color:var(--fg);flex:1;min-width:12em}
 .how{font-size:13px;color:var(--muted);margin:0;padding-left:1.2em}
 @media (max-width:480px){.strip{grid-template-columns:6.2em 1fr auto}.vol{display:none}}
 </style>
@@ -104,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 10</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 13</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -130,6 +136,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
         <div class="time"><span id="cur">0:00</span><span id="dur">0:00</span></div>
       </div>
     </div>
+    <div class="master"><label for="mastervol">全体の音量</label><input type="range" id="mastervol" min="0" max="150" value="100"><span class="vol" id="mastert">100%</span></div>
     <div class="status" id="status"></div>
     <button class="btn loopchip" id="loopoff" hidden>くり返しをやめる</button>
   </div>
@@ -159,10 +166,15 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
     </div>
     <div class="tabbtns" id="gridbtns" hidden>
       <span class="shlab" style="width:auto">拍の位置</span>
-      <button class="btn" id="g-auto">自動で合わせ直す</button><button class="btn" id="g-early">← 16分早く</button><button class="btn" id="g-late">16分遅く →</button>
+      <button class="btn primary" id="g-tap">タップで合わせる</button><button class="btn" id="g-auto">自動で合わせ直す</button><button class="btn" id="g-early">← 16分早く</button><button class="btn" id="g-late">16分遅く →</button>
       <button class="btn" id="g-x2">テンポ×2</button><button class="btn" id="g-half">テンポ÷2</button>
-      <button class="btn" id="tabshift">小節線を1拍ずらす</button>
+      <button class="btn" id="tabshift">小節線を1拍ずらす</button><button class="btn" id="g-meter">拍子を検出し直す</button>
       <label class="follow"><input type="checkbox" id="tabclick"> クリック音</label>
+    </div>
+    <div class="tapbox" id="tapbox" hidden>
+      <button class="tapbtn" id="tapbtn">ここを拍に合わせてタップ<br><small>スペースキーでもOK・1拍目から始めると小節線も合います</small></button>
+      <div class="tabbtns"><span class="tapinfo" id="tapinfo">曲を流しながら、8回以上たたいてください</span>
+        <button class="btn primary" id="tapok" disabled>決定</button><button class="btn" id="tapreset">たたき直す</button><button class="btn" id="tapcancel">やめる</button></div>
     </div>
     <div class="status" id="tabstatus">分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。</div>
     <div id="tabview"></div>
@@ -244,7 +256,7 @@ function startAt(pos){
     const src=c.createBufferSource(); src.buffer=b;
     const gain=c.createGain(); gain.gain.value=gainFor(p.k);
     const an=c.createAnalyser(); an.fftSize=512;
-    src.connect(gain).connect(an).connect(c.destination);
+    src.connect(gain).connect(an).connect(masterNode());
     nodes[p.k]={src,gain,an};
   });
   const when=c.currentTime+0.05;
@@ -269,6 +281,11 @@ function tick(){
 }
 requestAnimationFrame(tick);
 
+// master volume
+let master=null;
+function masterNode(){const c=ensureCtx(); if(!master){master=c.createGain(); master.gain.value=+$("mastervol").value/100; master.connect(c.destination)} return master}
+(()=>{let v=100; try{const x=localStorage.getItem("mixer-master"); if(x!==null) v=+x}catch(e){} $("mastervol").value=v; $("mastert").textContent=v+"%"})();
+$("mastervol").addEventListener("input",e=>{const v=+e.target.value; $("mastert").textContent=v+"%"; if(master) master.gain.setTargetAtTime(v/100,ctx.currentTime,0.015); try{localStorage.setItem("mixer-master",v)}catch(_){}});
 // loading
 const SR=44100;
 function ensureCtx(){if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:SR})}catch(e){ctx=new (window.AudioContext||window.webkitAudioContext)()}}return ctx}
@@ -505,14 +522,13 @@ function trackBeats(env, fps) {
     score[t] = env[t] + (bi >= 0 ? best : 0); back[t] = bi;
   }
   let t = n - 1, bv = -1e9; for (let q = Math.max(0, Math.floor(n - P)); q < n; q++) if (score[q] > bv) { bv = score[q]; t = q; }
-  const beats = []; while (t >= 0) { beats.push(t / fps); t = back[t]; }
+  const beats = []; while (t >= 0) { beats.push((t + 1) / fps); t = back[t]; }
   beats.reverse();
   return { beats, period: P / fps };
 }
 function extendBeats(beats, period, dur) {
   const b = beats.length ? beats.slice() : [0];
-  let iv = b.length > 1 ? b[1] - b[0] : period; while (b[0] - iv > -iv * 0.5 && b[0] > 0.01) b.unshift(Math.max(0, b[0] - iv));
-  if (b[0] > 0.01) b.unshift(Math.max(0, b[0] - iv));
+  let iv = b.length > 1 ? b[1] - b[0] : period; while (b[0] > 0.01) b.unshift(b[0] - iv);
   iv = b.length > 1 ? b[b.length - 1] - b[b.length - 2] : period; while (b[b.length - 1] < dur + iv) b.push(b[b.length - 1] + iv);
   return b;
 }
@@ -537,12 +553,55 @@ function phaseScore(b, onsets) { let v = 0;
   return (onsets.length ? v / onsets.length / 3 : 0) + drumAt(b); }
 function bestPhase(b, onsets) { let best = b, bv = -1; for (const fr of [0, 0.25, 0.5, 0.75]) { const nb = fr ? shiftBeats(b, fr) : b, v = phaseScore(nb, onsets); if (v > bv + 1e-9) { bv = v; best = nb; } } return best; }
 function regrid(newBeats) { // keep each note's time (and its string/fret), snap to the new grid
-  const times = tab.notes.map(n => ({ n, t0: slotTime(n.s), t1: slotTime(n.s + n.len) }));
-  tab.beats = newBeats;
+  const times = tab.notes.map(n => { const t0 = n.t0 != null ? n.t0 : slotTime(n.s); return { n, t0, t1: t0 + slotTime(n.s + n.len) - slotTime(n.s) }; });
+  tab.downs = mapDowns(tab.beats, newBeats); tab.shift = 0; tab.beats = newBeats;
   const seen = new Set(), notes = [];
   for (const { n, t0, t1 } of times) { const s0 = Math.round(timeToSlot(t0)); if (seen.has(s0)) continue; seen.add(s0); n.s = s0; n.len = Math.max(1, Math.round(timeToSlot(t1)) - s0); notes.push(n); }
   notes.sort((a, b) => a.s - b.s); for (let i = 0; i < notes.length - 1; i++) notes[i].len = Math.max(1, Math.min(notes[i].len, notes[i + 1].s - notes[i].s));
   tab.notes = notes; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab();
+}
+
+// ---------- bars & meter ----------
+function lowpass(x, sr, fc) { const a = 1 - Math.exp(-2 * Math.PI * fc / sr), y = new Float32Array(x.length); let s1 = 0, s2 = 0; for (let i = 0; i < x.length; i++) { s1 += a * (x[i] - s1); s2 += a * (s1 - s2); y[i] = s2; } return y; }
+let lastKick = null;
+async function ensureDrumEnv() {
+  if (lastDrum && lastKick) return; const src = buffers.drums || buffers.bass; if (!src) return;
+  const dx = await renderMono(src, 11025); lastDrum = { env: onsetEnv(dx, 11025, 128), fps: 11025 / 128 }; lastKick = { env: onsetEnv(lowpass(lowpass(dx, 11025, 90), 11025, 90), 11025, 128), fps: 11025 / 128 };
+}
+function detectDowns(beats, notes, anchor) {
+  const K = beats.length; if (K < 4) return null; const D = new Float32Array(K);
+  if (lastKick) { const { env, fps } = lastKick, v = [];
+    for (let k = 0; k < K; k++) { const f = Math.round(beats[k] * fps); let m = 0; for (let j = -2; j <= 2; j++) { const q = f + j; if (q >= 0 && q < env.length) m = Math.max(m, env[q]); } v.push(m); }
+    const mu = v.reduce((a, b) => a + b, 0) / K, sd = Math.sqrt(v.reduce((a, b) => a + (b - mu) ** 2, 0) / K) || 1; v.forEach((x, k) => D[k] += 0.4 * (x - mu) / sd); }
+  let prevM = null;
+  for (const n of notes) { const k = n.s / 4, kr = Math.round(k); if (Math.abs(k - kr) < 0.13 && kr >= 0 && kr < K) { D[kr] += 0.6; if (prevM == null || ((n.m - prevM) % 12 + 12) % 12 !== 0) D[kr] += 2.5; } prevM = n.m; }
+  let mu = 0; for (const x of D) mu += x; mu /= K; for (let k = 0; k < K; k++) D[k] -= mu;
+  if (anchor != null && anchor >= 0 && anchor < K) D[anchor] += 8;
+  const Ns = [2, 3, 4, 5, 6, 7], prior = { 2: 3, 3: 0.8, 4: 0, 5: 2, 6: 1.5, 7: 2.5 }, CH = 2;
+  const S = Array.from({ length: K }, () => ({})), B = Array.from({ length: K }, () => ({}));
+  for (let k = 0; k < K; k++) for (const n of Ns) { const p = k - n; if (p < 0) continue; let best = -Infinity, arg = null;
+    if (p < 8) { const v = D[p] - 0.2 * p; if (v > best) { best = v; arg = "start"; } }
+    for (const m of Ns) { const sv = S[p][m]; if (sv === undefined) continue; const v = sv - (m !== n ? CH : 0); if (v > best) { best = v; arg = m; } }
+    if (best > -Infinity) { S[k][n] = best + D[k] - prior[n]; B[k][n] = arg; } }
+  let bk = -1, bn = 4, bv = -Infinity; for (let k = Math.max(0, K - 8); k < K; k++) for (const n of Ns) { const v = S[k][n]; if (v !== undefined && v > bv) { bv = v; bk = k; bn = n; } }
+  if (bk < 0) return null;
+  const downs = [bk]; let k = bk, n = bn; for (;;) { const a = B[k][n], p = k - n; downs.push(p); if (a === "start") break; k = p; n = a; }
+  downs.reverse(); if (downs[0] > 0 && beats[downs[0] - 1] > -0.05) downs.unshift(0);
+  return downs;
+}
+function getDowns() { if (tab.downs && tab.downs.length) return tab.downs.filter((k, i, a) => i > 0 || a.length < 2 || k > 0 || tab.beats[a[1] - 1] > -0.05); const sh = tab.shift || 0, d = []; if (sh) d.push(0); for (let k = sh; k < tab.beats.length; k += 4) d.push(k); return d; }
+function barList() {
+  const downs = getDowns(), out = [], lastSlot = Math.max(16, Math.ceil(timeToSlot(duration)));
+  for (let i = 0; i < downs.length; i++) { const a = downs[i], nx = downs[i + 1]; const n = nx != null ? nx - a : (out.length ? out[out.length - 1].n : 4);
+    if (a * 4 >= lastSlot || n <= 0) break; out.push({ sb: a * 4, n, len: n * 4, no: out.length + 1 }); }
+  if (!out.length) out.push({ sb: 0, n: 4, len: 16, no: 1 });
+  while (out[out.length - 1].sb + out[out.length - 1].len < lastSlot) { const l = out[out.length - 1]; out.push({ sb: l.sb + l.len, n: l.n === 1 ? 4 : l.n, len: (l.n === 1 ? 4 : l.n) * 4, no: out.length + 1 }); }
+  return out;
+}
+function barAt(bars, g) { if (g < bars[0].sb) return 0; let lo = 0, hi = bars.length - 1; while (hi > lo) { const m = (lo + hi + 1) >> 1; if (bars[m].sb <= g) lo = m; else hi = m - 1; } return lo; }
+function mapDowns(oldBeats, newBeats) { // keep bar lines at the same times
+  const out = []; for (const k of getDowns()) { const t = oldBeats[Math.min(k, oldBeats.length - 1)]; let best = 0, bd = 1e9; for (let i = 0; i < newBeats.length; i++) { const d = Math.abs(newBeats[i] - t); if (d < bd) { bd = d; best = i; } } if (!out.length || best > out[out.length - 1]) out.push(best); }
+  if (out[0] > 0) out.unshift(0); return out;
 }
 
 // ---------- fret choice ----------
@@ -575,7 +634,7 @@ async function buildTab() {
     let raw = makeNotes(p, 1 / fps);
     stage = "テンポと拍"; st.textContent = "テンポと拍を調べています…"; await yieldUI();
     const src = buffers.drums || buffers.bass, dx = await renderMono(src, 11025), env = onsetEnv(dx, 11025, 128);
-    lastDrum = { env, fps: 11025 / 128 };
+    lastDrum = { env, fps: 11025 / 128 }; lastKick = { env: onsetEnv(lowpass(lowpass(dx, 11025, 90), 11025, 90), 11025, 128), fps: 11025 / 128 };
     let { beats, period } = trackBeats(env, 11025 / 128);
     beats = extendBeats(beats, period, duration);
     beats = bestPhase(beats, raw.map(r => r.t0));
@@ -583,15 +642,14 @@ async function buildTab() {
     // quantize to 16ths
     const bySlot = new Map();
     for (const r of raw) { const g = Math.round(timeToSlot(r.t0)), g1 = Math.max(g + 1, Math.round(timeToSlot(r.t1)));
-      const o = bySlot.get(g); if (!o || (o.len < g1 - g)) bySlot.set(g, { s: g, len: g1 - g, m: r.m }); }
+      const o = bySlot.get(g); if (!o || (o.len < g1 - g)) bySlot.set(g, { s: g, len: g1 - g, m: r.m, t0: r.t0 }); }
     tab.notes = [...bySlot.values()].sort((a, b) => a.s - b.s);
     for (let i = 0; i < tab.notes.length - 1; i++) tab.notes[i].len = Math.max(1, Math.min(tab.notes[i].len, tab.notes[i + 1].s - tab.notes[i].s));
     const low = tab.notes.filter(n => n.m < 28).length; tab.five = low >= 3 && low >= tab.notes.length * 0.01;
     if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; });
     setStrings(tab.five); assignFrets(tab.notes);
     // downbeat: where bass notes land most on bar starts
-    let bestSh = 0, bestV = -1; for (let sh = 0; sh < 4; sh++) { let v = 0; for (const nt of tab.notes) { const r = ((nt.s - sh * 4) % 16 + 16) % 16; v += r === 0 ? 2 : r === 8 ? 1 : 0; } if (v > bestV) { bestV = v; bestSh = sh; } }
-    tab.shift = bestSh;
+    stage = "拍子"; tab.downs = detectDowns(tab.beats, tab.notes) || null; tab.shift = 0;
     stage = "TAB の表示"; sel = -1; loop = null; drawTab(); saveTab();
     } catch (e) { throw new Error(`【${stage}】で止まりました: ${e && e.message || e}`); }
     st.textContent = `できました（${tab.notes.length}音）。おかしい所はタップして直してください。`;
@@ -600,7 +658,8 @@ async function buildTab() {
 }
 
 // ---------- save ----------
-async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); t.objectStore("tabs").put({ id: curSongId, tab }); } catch (e) { } }
+async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, five: !!tab.five, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
+  t.objectStore("tabs").put({ id: curSongId, tab: clean }); } catch (e) { console.warn("save failed", e); } }
 async function loadTab(id) { try { const d = await Promise.race([idb(), new Promise((_, j) => setTimeout(() => j(0), 3000))]); return await new Promise(res => { const q = d.transaction("tabs").objectStore("tabs").get(id); q.onsuccess = () => res(q.result && q.result.tab); q.onerror = () => res(null); }); } catch (e) { return null; } }
 function tabSaveAs(id) { curSongId = id; saveTab(); }
 async function tabOnSong() {
@@ -612,7 +671,6 @@ async function tabOnSong() {
 }
 
 // ---------- draw (五線譜 + TAB, VexFlow) ----------
-function base0() { return tab.shift ? tab.shift * 4 - 16 : 0; }
 const KEYS = [ // [VexFlow key, tonic pc, flat?]
   ["C", 0, false], ["G", 7, false], ["D", 2, false], ["A", 9, false], ["E", 4, false], ["B", 11, false],
   ["F", 5, true], ["Bb", 10, true], ["Eb", 3, true], ["Ab", 8, true], ["Db", 1, true], ["Gb", 6, true]];
@@ -632,24 +690,24 @@ function keyAlts(k) {
   const a = { C: 0, D: 0, E: 0, F: 0, G: 0, A: 0, B: 0 }; for (let i = 0; i < n; i++) a[order[i]] = k[2] ? -1 : 1; return a;
 }
 // one bar → events (notes split at beat lines and tied; rests)
-function barEvents(bs) {
+function barEvents(bs, len) {
   const raw = [], ns = tab.notes;
   for (let i = 0; i < ns.length; i++) { const n = ns[i], nx = ns[i + 1]; const end = Math.min(n.s + n.len, nx ? nx.s : 1e9);
-    const a = Math.max(n.s, bs), b = Math.min(end, bs + 16); if (b > a) raw.push({ s: a, e: b, i, tieIn: a > n.s, tieOut: b < end }); }
+    const a = Math.max(n.s, bs), b = Math.min(end, bs + len); if (b > a) raw.push({ s: a, e: b, i, tieIn: a > n.s, tieOut: b < end }); }
   const ev = []; let t = bs;
   const pushRest = (a, b) => { while (a < b) { const nb = Math.min(b, (Math.floor((a - bs) / 4) + 1) * 4 + bs); let L = nb - a;
-      if (a === bs && b - a === 16) { ev.push({ s: a, len: 16, rest: true }); return; }
-      if ((a - bs) % 8 === 0 && b - a >= 8) L = 8;
+      if (a === bs && b - a === len && DUR[len]) { ev.push({ s: a, len, rest: true, full: true }); return; }
+      if ((a - bs) % 8 === 0 && b - a >= 8 && a - bs + 8 <= len) L = 8;
       ev.push({ s: a, len: L === 3 ? 2 : L, rest: true }); if (L === 3) ev.push({ s: a + 2, len: 1, rest: true }); a += L; } };
   for (const r of raw) { if (r.s > t) pushRest(t, r.s);
     let a = r.s; const pieces = [];
     while (a < r.e) { let L; const rel = a - bs;
-      if (rel % 4 === 0) { L = r.e - a; if (rel % 8 === 0 && L >= 8) L = (rel === 0 && L >= 16) ? 16 : 8; else L = Math.min(L, 4); }
+      if (rel % 4 === 0) { L = r.e - a; if (rel === 0 && L >= len && DUR[len]) L = len; else if (rel % 8 === 0 && L >= 8 && rel + 8 <= len) L = 8; else L = Math.min(L, 4); }
       else L = Math.min(r.e - a, 4 - rel % 4);
       pieces.push({ s: a, len: L }); a += L; }
     pieces.forEach((p, k) => ev.push({ s: p.s, len: p.len, i: r.i, tieIn: k > 0 || (k === 0 && r.tieIn), tieOut: k < pieces.length - 1 || r.tieOut }));
     t = r.e; }
-  if (t < bs + 16) pushRest(t, bs + 16);
+  if (t < bs + len) pushRest(t, bs + len);
   return ev;
 }
 const DUR = { 1: "16", 2: "8", 3: "8d", 4: "q", 6: "qd", 8: "h", 12: "hd", 16: "w" };
@@ -675,14 +733,16 @@ function drawTab() {
   tab.key = guessKey();
   $("tabinfo").textContent = `テンポ 約${Math.round(60 / ivs[ivs.length >> 1])}・調号 ${tab.key[0]}`;
   const W = Math.max(320, view.clientWidth || 600), bpr = Math.max(1, Math.min(4, Math.floor(W / 330)));
-  const b0 = base0(), lastSlot = Math.ceil(timeToSlot(duration)), nBars = Math.max(1, Math.ceil((lastSlot - b0) / 16)), nRows = Math.ceil(nBars / bpr);
-  tabLayout = { W, bpr, b0, nBars };
+  const bars = barList(), nBars = bars.length, nRows = Math.ceil(nBars / bpr);
+  tabLayout = { W, bpr, bars, nBars, downSet: new Set(bars.map(b => b.sb / 4)) };
+  const meters = [...new Set(bars.slice(1).map(b => b.n))];
+  $("tabinfo").textContent += `・拍子 ${bars[Math.min(1, nBars - 1)].n}/4` + (meters.length > 1 ? `（途中で ${meters.filter(m => m !== bars[Math.min(1, nBars - 1)].n).map(m => m + "/4").join("・")} あり）` : "");
   vfTheme = themeColors();
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const r = +e.target.dataset.row; if (!tabRows[r].drawn) drawRow(r); } }), { root: view, rootMargin: "600px 0px" });
   for (let r = 0; r < nRows; r++) {
     const div = document.createElement("div"); div.className = "trow"; div.dataset.row = r; div.style.height = rowH() + "px"; view.appendChild(div);
     const cur = document.createElement("i"); cur.className = "cur"; cur.hidden = true; div.appendChild(cur);
-    tabRows.push({ div, cur, rs: b0 + r * bpr * 16, drawn: false, xs: [] });
+    tabRows.push({ div, cur, rs: bars[r * bpr].sb, drawn: false, xs: [] });
     div.addEventListener("click", e => onTabClick(e, r)); io.observe(div);
   }
   view.scrollTop = keepTop;
@@ -697,16 +757,19 @@ function drawRow(r) {
   const alts = keyAlts(tab.key); let x = 4;
   for (let b = 0; b < L.bpr; b++) {
     const barNo = r * L.bpr + b; if (barNo >= L.nBars) break;
-    const bs = L.b0 + barNo * 16, first = b === 0, w = (W - 8) / L.bpr;
+    const bar = L.bars[barNo], bs = bar.sb, blen = bar.len, first = b === 0, w = (W - 8) / L.bpr;
+    const prevN = barNo === 0 ? null : (barNo === 1 && L.bars[0].n < bar.n && L.bars.length > 1 ? bar.n : L.bars[barNo - 1].n);
+    const showTS = barNo === 0 || prevN !== bar.n, tsN = barNo === 0 && L.bars.length > 1 && bar.n < L.bars[1].n ? L.bars[1].n : bar.n;
     const st = new VF.Stave(x, 10, w, { fill_style: th.line }), ts = new VF.TabStave(x, 110, w, { fill_style: th.line, num_lines: STR.length });
-    if (first) { st.addClef("bass").addKeySignature(tab.key[0]); ts.addClef("tab"); if (r === 0) st.addTimeSignature("4/4"); }
-    st.setMeasure(barNo + 1);
+    if (first) { st.addClef("bass").addKeySignature(tab.key[0]); ts.addClef("tab"); }
+    if (showTS) st.addTimeSignature(`${tsN}/4`);
+    st.setMeasure(bar.no);
     st.setContext(ctx).draw(); ts.setContext(ctx).draw();
     if (loop && loop.s0 === bs) { const rc = document.createElementNS("http://www.w3.org/2000/svg", "rect"); Object.entries({ x, y: 4, width: w, height: 200, class: "loopbg" }).forEach(([k, v]) => rc.setAttribute(k, v)); svg.insertBefore(rc, svg.firstChild); }
-    const ev = barEvents(bs), state = {}, sn = [], tn = [];
+    const ev = barEvents(bs, blen), state = {}, sn = [], tn = [];
     for (const e of ev) {
       const d = DUR[e.len] || "16";
-      if (e.rest) { const n = new VF.StaveNote({ keys: ["d/3"], duration: d + "r", clef: "bass", align_center: e.len === 16 }); if (d.endsWith("d")) VF.Dot.buildAndAttach([n], { all: true });
+      if (e.rest) { const n = new VF.StaveNote({ keys: ["d/3"], duration: d + "r", clef: "bass", align_center: !!e.full }); if (d.endsWith("d")) VF.Dot.buildAndAttach([n], { all: true });
         n.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); sn.push(n); const g = new VF.GhostNote({ duration: d }); tn.push(g); e.sn = n; continue; }
       const nt = tab.notes[e.i], sp = spell(nt.m, tab.key, alts, state);
       const n = new VF.StaveNote({ keys: [sp.key], duration: d, clef: "bass", auto_stem: true });
@@ -717,8 +780,8 @@ function drawRow(r) {
       n.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); t.setStyle({ fillStyle: th.fg, strokeStyle: th.fg });
       sn.push(n); tn.push(t); e.sn = n; e.tn = t;
     }
-    const v1 = new VF.Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables(sn);
-    const v2 = new VF.Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables(tn);
+    const v1 = new VF.Voice({ num_beats: bar.n, beat_value: 4 }).setStrict(false).addTickables(sn);
+    const v2 = new VF.Voice({ num_beats: bar.n, beat_value: 4 }).setStrict(false).addTickables(tn);
     const sx = Math.max(st.getNoteStartX(), ts.getNoteStartX()); st.setNoteStartX(sx); ts.setNoteStartX(sx);
     new VF.Formatter().joinVoices([v1]).joinVoices([v2]).format([v1, v2], st.getNoteEndX() - sx - 12);
     const beams = VF.Beam.generateBeams(sn.filter(n => !n.isRest()), { groups: [new VF.Fraction(1, 4)] });
@@ -738,7 +801,7 @@ function drawRow(r) {
         [el, tel].forEach(g => { if (g) { g.classList.add("vn"); g.dataset.i = e.i; nt._els.push(g); if (e.i === sel) g.classList.add("sel"); } }); }
       else if (el) { el.classList.add("vr"); } }
     row.bars.push({ x0: x, x1: endX, bs, ts, ev });
-    row.xs.push({ s: bs + 16, x: endX - 4, end: true });
+    row.xs.push({ s: bs + blen, x: endX - 4, end: true });
     x = endX;
   }
 }
@@ -761,7 +824,7 @@ function onTabClick(e, r) {
   const NL = STR.length - 1; let str2 = NL; if (py >= yTop - 8 && py <= yBot + 8) str2 = Math.max(0, Math.min(NL, Math.round((py - yTop) / ((yBot - yTop) / NL)))); str = str2;
   const prev = [...tab.notes].reverse().find(n => n.s < best.ev.s);
   let m = prev ? prev.m : STR[str].m; let f = m - STR[str].m; if (f < 0 || f > MAXF) { f = 0; m = STR[str].m; }
-  const nt = { s: best.ev.s, len: best.ev.len, str, fret: f, m };
+  const nt = { s: best.ev.s, len: best.ev.len, str, fret: f, m, t0: slotTime(best.ev.s) };
   tab.notes.push(nt); tab.notes.sort((a, b) => a.s - b.s); saveTab(); drawTab(); openSheet(tab.notes.indexOf(nt)); hear(nt.m);
 }
 
@@ -771,7 +834,7 @@ function closeSheet() { $("sheet").hidden = true; sel = -1; refreshSel(); }
 function refreshSel() { if (!tab) return; tab.notes.forEach((n, i) => n._els && n._els.forEach(e => e.classList.toggle("sel", i === sel))); }
 function updateSheet() {
   const nt = tab.notes[sel]; if (!nt) return closeSheet();
-  const bar = Math.floor((nt.s - base0()) / 16) + 1, pos = ((nt.s - base0()) % 16 + 16) % 16;
+  const bb = tabLayout.bars[barAt(tabLayout.bars, nt.s)], bar = bb.no, pos = nt.s - bb.sb;
   $("sh-title").textContent = `${bar}小節 ${Math.floor(pos / 4) + 1}拍目　${STR[nt.str].n}弦 ${nt.fret}フレット（${nameOf(nt.m)}）`;
   const box = $("sh-strings"); box.innerHTML = "";
   STR.forEach((s, i) => { const f = nt.m - s.m, b = document.createElement("button"); b.className = "btn" + (i === nt.str ? " on" : "");
@@ -798,9 +861,9 @@ $("sh-hear").onclick = () => hear(tab.notes[sel].m);
 $("sh-play").onclick = async () => { const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(Math.max(0, slotTime(tab.notes[sel].s) - 0.05)); };
 $("sh-del").onclick = () => { tab.notes.splice(sel, 1); sel = -1; saveTab(); drawTab(); closeSheet(); };
 $("sh-loop").onclick = async () => {
-  const nt = tab.notes[sel], bar = Math.floor((nt.s - base0()) / 16) + 1;
+  const nt = tab.notes[sel], bb = tabLayout.bars[barAt(tabLayout.bars, nt.s)], bar = bb.no;
   if (loop && loop.bar === bar) { stopLoop(); updateSheet(); return; }
-  const s0 = base0() + (bar - 1) * 16; loop = { bar, s0, s1: s0 + 16, a: Math.max(0, slotTime(s0) - 0.03), b: slotTime(s0 + 16) };
+  const s0 = bb.sb; loop = { bar, s0, s1: s0 + bb.len, a: Math.max(0, slotTime(s0) - 0.03), b: slotTime(s0 + bb.len) };
   $("loopoff").hidden = false; $("loopoff").textContent = `${bar}小節目のくり返しをやめる`;
   const keep = sel; drawTab(); sel = keep; refreshSel(); updateSheet();
   const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(loop.a);
@@ -815,25 +878,58 @@ let redoArmed = false;
 $("tabredo").onclick = () => { if (!redoArmed) { redoArmed = true; $("tabredo").textContent = "直した所も消えます。もう一度押す"; setTimeout(() => { redoArmed = false; $("tabredo").textContent = "作りなおす"; }, 3500); return; }
   redoArmed = false; $("tabredo").textContent = "作りなおす"; closeSheet(); buildTab(); };
 $("tabstrings").onclick = () => { tab.five = !tab.five; if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; }); setStrings(tab.five); assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); };
+// ---- tap to set the beat ----
+let taps = null;
+function fitTaps(ts) {
+  if (ts.length < 4) return null;
+  const iv = []; for (let i = 1; i < ts.length; i++) iv.push(ts[i] - ts[i - 1]); iv.sort((a, b) => a - b);
+  let per = iv[iv.length >> 1]; if (!(per > 0.2 && per < 2)) return null;
+  let pts = ts.map(t => ({ k: Math.round((t - ts[0]) / per), t }));
+  const fit = ps => { const n = ps.length, mk = ps.reduce((a, p) => a + p.k, 0) / n, mt = ps.reduce((a, p) => a + p.t, 0) / n;
+    let c = 0, v = 0; for (const p of ps) { c += (p.k - mk) * (p.t - mt); v += (p.k - mk) ** 2; } const b = v ? c / v : per; return { b, a: mt - b * mk }; };
+  let f = fit(pts); pts = pts.filter(p => Math.abs(p.t - (f.a + f.b * p.k)) < f.b * 0.25); if (pts.length >= 4) f = fit(pts);
+  return f;
+}
+function tapShow() { const f = taps && fitTaps(taps); $("tapinfo").textContent = taps.length ? `${taps.length}回` + (f ? `・テンポ 約${Math.round(60 / f.b)}` : "") : "曲を流しながら、8回以上たたいてください"; $("tapok").disabled = !(f && taps.length >= 8); }
+function tapHit(e) { if (!taps) return; if (e) e.preventDefault(); if (!playing) return;
+  taps.push(now()); const b = $("tapbtn"); b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 80); tapShow(); }
+$("g-tap").onclick = async () => { taps = []; $("tapbox").hidden = false; tapShow(); closeSheet();
+  if (!playing) { const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(offset >= duration - 0.05 ? 0 : offset); } };
+$("tapbtn").addEventListener("pointerdown", tapHit);
+document.addEventListener("keydown", e => { if (taps && (e.code === "Space" || e.key === " ")) tapHit(e); }, true);
+$("tapreset").onclick = () => { taps = []; tapShow(); };
+$("tapcancel").onclick = () => { taps = null; $("tapbox").hidden = true; };
+$("tapok").onclick = () => {
+  const f = fitTaps(taps); if (!f) return;
+  const nb = []; let t = f.a - Math.ceil(f.a / f.b) * f.b; for (; t < duration + f.b; t += f.b) nb.push(t);
+  const k0 = Math.round((f.a - nb[0]) / f.b);
+  taps = null; $("tapbox").hidden = true;
+  const keepNotes = tab.notes.map(n => n); regrid(nb);
+  tab.downs = detectDowns(tab.beats, tab.notes, k0) || (() => { const d = []; if (k0 % 4) d.push(0); for (let k = k0 % 4; k < nb.length; k += 4) d.push(k); return d; })();
+  saveTab(); drawTab(); $("tabclick").checked = true;
+  $("tabstatus").textContent = `たたいた拍（テンポ 約${Math.round(60 / f.b)}）に合わせました。クリック音で確かめてみてください。`;
+};
 $("g-auto").onclick = async () => {
-  try { if (!lastDrum && (buffers.drums || buffers.bass)) { $("tabstatus").textContent = "ドラムの音を調べています…"; const dx = await renderMono(buffers.drums || buffers.bass, 11025); lastDrum = { env: onsetEnv(dx, 11025, 128), fps: 11025 / 128 }; }
+  try { if (!lastDrum || !lastKick) { $("tabstatus").textContent = "ドラムの音を調べています…"; await ensureDrumEnv(); }
     regrid(bestPhase(tab.beats, tab.notes.map(n => slotTime(n.s)))); $("tabstatus").textContent = "拍の位置を合わせ直しました。クリック音で確かめてみてください。"; }
   catch (e) { $("tabstatus").textContent = "合わせ直せませんでした: " + (e && e.message || e); } };
 $("g-early").onclick = () => regrid(shiftBeats(tab.beats, 0.25));
 $("g-late").onclick = () => regrid(shiftBeats(tab.beats, -0.25));
-$("g-x2").onclick = () => { const b = tab.beats, nb = []; for (let i = 0; i < b.length - 1; i++) nb.push(b[i], (b[i] + b[i + 1]) / 2); nb.push(b[b.length - 1]); regrid(nb); };
-$("g-half").onclick = () => { if (tab.beats.length < 8) return; regrid(tab.beats.filter((_, i) => i % 2 === 0)); };
-$("tabshift").onclick = () => { tab.shift = (tab.shift + 1) % 4; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab(); };
+async function redetectMeter(msg) { await ensureDrumEnv(); tab.downs = detectDowns(tab.beats, tab.notes) || tab.downs; tab.shift = 0; saveTab(); closeSheet(); drawTab(); if (msg) $("tabstatus").textContent = msg; }
+$("g-x2").onclick = () => { const b = tab.beats, nb = []; for (let i = 0; i < b.length - 1; i++) nb.push(b[i], (b[i] + b[i + 1]) / 2); nb.push(b[b.length - 1]); regrid(nb); redetectMeter(); };
+$("g-half").onclick = () => { if (tab.beats.length < 8) return; regrid(tab.beats.filter((_, i) => i % 2 === 0)); redetectMeter(); };
+$("g-meter").onclick = () => redetectMeter("拍子を検出し直しました。").catch(e => $("tabstatus").textContent = "検出できませんでした: " + (e && e.message || e));
+$("tabshift").onclick = () => { let d = getDowns().slice(); if (d.length > 2 && d[0] === 0 && d[1] < d[2] - d[1]) d.shift(); d = d.map(k => k + 1).filter(k => k < tab.beats.length); if (d[0] > 0) d.unshift(0); tab.downs = d; tab.shift = 0; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab(); };
 function tabText() {
-  const b0 = base0(), last = tab.notes.length ? tab.notes[tab.notes.length - 1].s : 0, nBars = Math.floor((last - b0) / 16) + 1, lines = [];
+  const bars = barList(), last = tab.notes.length ? tab.notes[tab.notes.length - 1].s : 0, nBars = barAt(bars, last) + 1, lines = [];
   for (let r = 0; r < nBars; r += 4) {
     const rows = STR.map(s => s.n + "|");
     for (let b = r; b < Math.min(nBars, r + 4); b++) {
-      for (let q = 0; q < 16; q++) { const s = b0 + b * 16 + q, nt = tab.notes.find(n => n.s === s);
+      for (let q = 0; q < bars[b].len; q++) { const s = bars[b].sb + q, nt = tab.notes.find(n => n.s === s);
         STR.forEach((_, i) => { const f = nt && nt.str === i ? String(nt.fret) : ""; rows[i] += (f + "--").slice(0, 2); }); }
       STR.forEach((_, i) => rows[i] += "|");
     }
-    lines.push(`(${r + 1}小節目〜)`, ...rows, "");
+    lines.push(`(${r + 1}小節目〜 ${bars.slice(r, r + 4).map(b => b.n + "/4").join(" ")})`, ...rows, "");
   }
   return lines.join("\n");
 }
@@ -852,14 +948,14 @@ function clickTick() {
   if (clickFrom !== startedAt) { clickFrom = startedAt; const t = now(); clickNext = tab.beats.findIndex(b => b >= t - 0.005); }
   while (clickNext >= 0 && clickNext < tab.beats.length) { const bt = tab.beats[clickNext], when = startedAt + (bt - offset);
     if (when > ctx.currentTime + 0.2) break;
-    if (when >= ctx.currentTime - 0.01 && (!loop || bt < loop.b)) beep(Math.max(when, ctx.currentTime), ((clickNext * 4 - base0()) % 16 + 16) % 16 === 0);
+    if (when >= ctx.currentTime - 0.01 && (!loop || bt < loop.b)) beep(Math.max(when, ctx.currentTime), !!(tabLayout && tabLayout.downSet && tabLayout.downSet.has(clickNext)));
     clickNext++; }
 }
 function tabTick() {
   clickTick();
   if (loop && playing && now() >= loop.b) startAt(loop.a);
   if (!tab || !tabRows.length) return;
-  const g = timeToSlot(now()), L = tabLayout, r = Math.floor(Math.floor((g - L.b0) / 16) / L.bpr);
+  const g = timeToSlot(now()), L = tabLayout; if (!L || !L.bars) return; const r = Math.floor(barAt(L.bars, g) / L.bpr);
   if (lastRow !== r) { if (tabRows[lastRow]) tabRows[lastRow].cur.hidden = true; lastRow = r;
     if (tabRows[r] && playing && $("tabfollow").checked) { const v = $("tabview"), el = (tabRows[r - 1] || tabRows[r]).div; v.scrollTo({ top: v.scrollTop + el.getBoundingClientRect().top - v.getBoundingClientRect().top - 4, behavior: "smooth" }); } }
   const row = tabRows[r]; if (row && row.drawn) { const x = slotX(row, g); if (x != null) { row.cur.style.left = x + "px"; row.cur.hidden = !(playing || offset > 0); } }
