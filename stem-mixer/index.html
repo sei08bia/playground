@@ -104,7 +104,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 9</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 10</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -152,11 +152,17 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
     <div class="tabhead"><label class="lab">ベース TAB</label><span class="tabinfo" id="tabinfo"></span></div>
     <div class="tabbtns">
       <button class="btn primary" id="tabmake">TAB を作る</button>
-      <button class="btn" id="tabshift" hidden>小節線を1拍ずらす</button>
       <button class="btn" id="tabstrings" hidden>5弦にする</button>
       <button class="btn" id="tabcopy" hidden>テキストでコピー</button>
       <button class="btn" id="tabredo" hidden>作りなおす</button>
       <label class="follow" id="tabfollowlab" hidden><input type="checkbox" id="tabfollow" checked> 再生位置についていく</label>
+    </div>
+    <div class="tabbtns" id="gridbtns" hidden>
+      <span class="shlab" style="width:auto">拍の位置</span>
+      <button class="btn" id="g-auto">自動で合わせ直す</button><button class="btn" id="g-early">← 16分早く</button><button class="btn" id="g-late">16分遅く →</button>
+      <button class="btn" id="g-x2">テンポ×2</button><button class="btn" id="g-half">テンポ÷2</button>
+      <button class="btn" id="tabshift">小節線を1拍ずらす</button>
+      <label class="follow"><input type="checkbox" id="tabclick"> クリック音</label>
     </div>
     <div class="status" id="tabstatus">分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。</div>
     <div id="tabview"></div>
@@ -511,8 +517,33 @@ function extendBeats(beats, period, dur) {
   return b;
 }
 const slotTime = g => { const b = tab.beats, i = Math.floor(g / 4), f = (g - 4 * i) / 4; if (i >= b.length - 1) { const iv = b[b.length - 1] - b[b.length - 2]; return b[b.length - 1] + (g / 4 - (b.length - 1)) * iv; } return b[i] + f * (b[i + 1] - b[i]); };
-function timeToSlot(t) { const b = tab.beats; let lo = 0, hi = b.length - 1; if (t <= b[0]) return 0; if (t >= b[hi]) return 4 * hi;
+function timeToSlot(t) { return timeToSlotB(tab.beats, t); }
+function timeToSlotB(b, t) { let lo = 0, hi = b.length - 1; if (t <= b[0]) return 0; if (t >= b[hi]) return 4 * hi;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m] <= t) lo = m; else hi = m; } return 4 * (lo + (t - b[lo]) / (b[lo + 1] - b[lo])); }
+
+// ---------- beat grid adjust ----------
+function shiftBeats(b, frac) { // move every beat by frac of its own beat length (+ later / - earlier)
+  const out = b.map((x, i) => { const iv = i < b.length - 1 ? b[i + 1] - x : x - b[i - 1]; return x + frac * iv; });
+  const iv0 = out[1] - out[0]; while (out[0] > 0.01) out.unshift(out[0] - iv0);
+  return out;
+}
+let lastDrum = null;
+function drumAt(b) { if (!lastDrum) return 0; const { env, fps } = lastDrum; let v = 0, n = 0;
+  for (const t of b) { const f = Math.round(t * fps); if (f < 2 || f >= env.length - 2) continue; v += Math.max(env[f - 2], env[f - 1], env[f], env[f + 1], env[f + 2]); n++; }
+  return n ? v / n : 0; }
+function phaseScore(b, onsets) { let v = 0;
+  for (const t of onsets) { const f = ((timeToSlotB(b, t) % 4) + 4) % 4, d = k => Math.min(Math.abs(f - k), 4 - Math.abs(f - k));
+    v += d(0) < 0.35 ? 3 : d(2) < 0.35 ? 1.2 : (d(1) < 0.35 || d(3) < 0.35) ? 0.3 : 0; }
+  return (onsets.length ? v / onsets.length / 3 : 0) + drumAt(b); }
+function bestPhase(b, onsets) { let best = b, bv = -1; for (const fr of [0, 0.25, 0.5, 0.75]) { const nb = fr ? shiftBeats(b, fr) : b, v = phaseScore(nb, onsets); if (v > bv + 1e-9) { bv = v; best = nb; } } return best; }
+function regrid(newBeats) { // keep each note's time (and its string/fret), snap to the new grid
+  const times = tab.notes.map(n => ({ n, t0: slotTime(n.s), t1: slotTime(n.s + n.len) }));
+  tab.beats = newBeats;
+  const seen = new Set(), notes = [];
+  for (const { n, t0, t1 } of times) { const s0 = Math.round(timeToSlot(t0)); if (seen.has(s0)) continue; seen.add(s0); n.s = s0; n.len = Math.max(1, Math.round(timeToSlot(t1)) - s0); notes.push(n); }
+  notes.sort((a, b) => a.s - b.s); for (let i = 0; i < notes.length - 1; i++) notes[i].len = Math.max(1, Math.min(notes[i].len, notes[i + 1].s - notes[i].s));
+  tab.notes = notes; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab();
+}
 
 // ---------- fret choice ----------
 function assignFrets(notes) {
@@ -544,8 +575,10 @@ async function buildTab() {
     let raw = makeNotes(p, 1 / fps);
     stage = "テンポと拍"; st.textContent = "テンポと拍を調べています…"; await yieldUI();
     const src = buffers.drums || buffers.bass, dx = await renderMono(src, 11025), env = onsetEnv(dx, 11025, 128);
+    lastDrum = { env, fps: 11025 / 128 };
     let { beats, period } = trackBeats(env, 11025 / 128);
     beats = extendBeats(beats, period, duration);
+    beats = bestPhase(beats, raw.map(r => r.t0));
     stage = "音符の整理"; tab = { beats, shift: 0, notes: [] };
     // quantize to 16ths
     const bySlot = new Map();
@@ -633,7 +666,7 @@ const rowH = () => STR.length > 4 ? 285 : 265;
 function drawTab() {
   const view = $("tabview"), keepTop = view.scrollTop; view.innerHTML = ""; tabRows = []; lastRow = -1;
   const has = !!tab;
-  ["tabshift", "tabstrings", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
+  ["gridbtns", "tabstrings", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
   $("tabmake").hidden = has; $("tabtext").hidden = true;
   if (!has) { $("tabinfo").textContent = ""; return; }
   if (!window.Vex) { $("tabstatus").textContent = "楽譜を描く部品を読みこめませんでした。ページを開き直してください。"; return; }
@@ -782,6 +815,14 @@ let redoArmed = false;
 $("tabredo").onclick = () => { if (!redoArmed) { redoArmed = true; $("tabredo").textContent = "直した所も消えます。もう一度押す"; setTimeout(() => { redoArmed = false; $("tabredo").textContent = "作りなおす"; }, 3500); return; }
   redoArmed = false; $("tabredo").textContent = "作りなおす"; closeSheet(); buildTab(); };
 $("tabstrings").onclick = () => { tab.five = !tab.five; if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; }); setStrings(tab.five); assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); };
+$("g-auto").onclick = async () => {
+  try { if (!lastDrum && (buffers.drums || buffers.bass)) { $("tabstatus").textContent = "ドラムの音を調べています…"; const dx = await renderMono(buffers.drums || buffers.bass, 11025); lastDrum = { env: onsetEnv(dx, 11025, 128), fps: 11025 / 128 }; }
+    regrid(bestPhase(tab.beats, tab.notes.map(n => slotTime(n.s)))); $("tabstatus").textContent = "拍の位置を合わせ直しました。クリック音で確かめてみてください。"; }
+  catch (e) { $("tabstatus").textContent = "合わせ直せませんでした: " + (e && e.message || e); } };
+$("g-early").onclick = () => regrid(shiftBeats(tab.beats, 0.25));
+$("g-late").onclick = () => regrid(shiftBeats(tab.beats, -0.25));
+$("g-x2").onclick = () => { const b = tab.beats, nb = []; for (let i = 0; i < b.length - 1; i++) nb.push(b[i], (b[i] + b[i + 1]) / 2); nb.push(b[b.length - 1]); regrid(nb); };
+$("g-half").onclick = () => { if (tab.beats.length < 8) return; regrid(tab.beats.filter((_, i) => i % 2 === 0)); };
 $("tabshift").onclick = () => { tab.shift = (tab.shift + 1) % 4; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab(); };
 function tabText() {
   const b0 = base0(), last = tab.notes.length ? tab.notes[tab.notes.length - 1].s : 0, nBars = Math.floor((last - b0) / 16) + 1, lines = [];
@@ -802,7 +843,20 @@ $("tabcopy").onclick = async () => { const txt = tabText(), ta = $("tabtext"); t
 let rsT = 0; window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setTimeout(() => { if (tab) { const keep = sel; drawTab(); sel = keep; refreshSel(); } }, 200); });
 
 // ---------- playback follow ----------
+let clickNext = -1, clickFrom = null;
+function beep(when, strong) { const c = ctx, o = c.createOscillator(), g = c.createGain(); o.type = "square"; o.frequency.value = strong ? 1600 : 1100;
+  g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(strong ? 0.35 : 0.22, when + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
+  o.connect(g).connect(c.destination); o.start(when); o.stop(when + 0.05); }
+function clickTick() {
+  if (!tab || !playing || !$("tabclick").checked) { clickFrom = null; return; }
+  if (clickFrom !== startedAt) { clickFrom = startedAt; const t = now(); clickNext = tab.beats.findIndex(b => b >= t - 0.005); }
+  while (clickNext >= 0 && clickNext < tab.beats.length) { const bt = tab.beats[clickNext], when = startedAt + (bt - offset);
+    if (when > ctx.currentTime + 0.2) break;
+    if (when >= ctx.currentTime - 0.01 && (!loop || bt < loop.b)) beep(Math.max(when, ctx.currentTime), ((clickNext * 4 - base0()) % 16 + 16) % 16 === 0);
+    clickNext++; }
+}
 function tabTick() {
+  clickTick();
   if (loop && playing && now() >= loop.b) startAt(loop.a);
   if (!tab || !tabRows.length) return;
   const g = timeToSlot(now()), L = tabLayout, r = Math.floor(Math.floor((g - L.b0) / 16) / L.bpr);
