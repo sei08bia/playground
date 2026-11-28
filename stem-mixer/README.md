@@ -3,7 +3,7 @@
 曲のファイルを画面に入れると、ブラウザの中で6つのパート（vocals, drums, bass, guitar, piano, other）に分け、パートごとに音量を変えて聞けるツール。曲は外に送られない。
 
 - `index.html` … 画面。曲を読みこみ、約7.8秒ずつに区切って `worker.js` に渡し、結果を重ねてつなぐ。分けた曲は IndexedDB に3曲まで保存
-- `tab.js` … ベース TAB の下書き（YIN で音の高さ、ドラムの立ち上がりから拍を追跡、16分音符に合わせ、手の移動が少ない弦・フレットを選ぶ）と、タップでの修正・小節のくり返し・テキストでのコピー
+- ベース TAB（`index.html` の中）… 五線譜（ヘ音記号・調号・リズム・休符・タイ）と TAB を VexFlow 4.2.3 で描く。E より低い音があれば5弦用。下書き（YIN で音の高さ、ドラムの立ち上がりから拍を追跡、16分音符に合わせ、手の移動が少ない弦・フレットを選ぶ）と、タップでの修正・小節のくり返し・テキストでのコピー
 - `worker.js` … STFT / 逆STFT（JavaScript）と、ONNX Runtime Web (wasm) での Demucs 本体の実行
 - `export_core.py` … Demucs の HTDemucs 6ソース版から、STFT を除いた本体を ONNX に書き出す（Hugging Face `adefossez/HTDemucs-6s` の `5c90dfd2.json` と `5c90dfd2.safetensors` を使う）
 - `to_half.py` … 重みを fp16 で保存し、読みこみ時に fp32 へ Cast する形に変換（約60MB）
