@@ -110,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 13</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 14</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -266,6 +266,15 @@ function startAt(pos){
 function pause(){offset=now();playing=false;stopSources();$("play").textContent="▶";$("play").setAttribute("aria-label","再生")}
 $("play").addEventListener("click",async()=>{ensureCtx(); if(ctx.state==="suspended") await ctx.resume();
   if(playing) pause(); else startAt(offset>=duration-0.05?0:offset)});
+// space key: play / pause (except while tapping the beat or typing)
+document.addEventListener("keydown",e=>{
+  if(e.code!=="Space"&&e.key!==" ") return;
+  if(typeof taps!=="undefined"&&taps) return;
+  const t=e.target, tag=t&&t.tagName; if(tag==="TEXTAREA"||tag==="SELECT"||(tag==="INPUT"&&!["range","checkbox"].includes(t.type))||(t&&t.isContentEditable)) return;
+  e.preventDefault(); if(e.repeat) return;
+  if(t&&t.blur&&t!==document.body) t.blur();
+  if(!$("play").disabled) $("play").click();
+});
 $("pos").addEventListener("input",e=>{seeking=true;$("cur").textContent=fmt(e.target.value/1000*duration)});
 $("pos").addEventListener("change",e=>{seeking=false;const p=e.target.value/1000*duration; if(playing) startAt(p); else offset=p});
 
