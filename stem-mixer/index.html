@@ -110,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 20</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 21</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -123,6 +123,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       <div class="bar"><i id="jobbar"></i></div>
       <div class="status" id="jobstatus"></div>
     </div>
+    <label class="follow"><input type="checkbox" id="autochorus" checked> 分けたあと、続けてコーラス（ハモリ・バックコーラス）も分ける</label>
     <label class="follow"><input type="checkbox" id="usegpu" checked> GPU を使う（使えるパソコンなら速くなります。最初に CPU と答え合わせして、合わないときは自動で使いません）</label>
     <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
   </div>
@@ -415,6 +416,7 @@ async function separateFile(file){
       const all=(await dbAll()).sort((a,b)=>b.date-a.date); for(const x of all.slice(3)) await dbDel(x.id);
       await refreshList(id); $("jobstatus").textContent="できました。この端末に保存したので、次からは「曲をえらぶ」からすぐ聞けます。";
     }catch(e){$("jobstatus").textContent="できました（この端末への保存はできませんでした。ページを閉じると消えます）。"}
+    if($("autochorus").checked && buffers.vocals && !buffers.chorus && !cancelFlag) await splitChorus();
   }catch(e){ console.error(e); endJob(); job(title,"分けられませんでした: "+e.message+"。ほかのファイルで試すか、パソコンで開いてみてください。",0) }
 }
 // ---- chorus split (UVR-MDX-NET KARA 2, MIT) ----
@@ -519,6 +521,7 @@ async function exportMp3(){
   $("exportbtn").disabled=false;
 }
 $("exportbtn").addEventListener("click",exportMp3);
+(()=>{try{const v=localStorage.getItem("mixer-autochorus"); if(v!==null) $("autochorus").checked=v==="1"}catch(e){} $("autochorus").addEventListener("change",e=>{try{localStorage.setItem("mixer-autochorus",e.target.checked?"1":"0")}catch(_){}})})();
 (()=>{try{const v=localStorage.getItem("mixer-usegpu"); if(v!==null) $("usegpu").checked=v==="1"}catch(e){} $("usegpu").addEventListener("change",e=>{try{localStorage.setItem("mixer-usegpu",e.target.checked?"1":"0")}catch(_){}})})();
 const drop=$("drop");
 drop.addEventListener("click",()=>$("files").click());
