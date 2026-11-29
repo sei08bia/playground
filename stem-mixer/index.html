@@ -97,6 +97,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .shlab{font-size:12px;color:var(--muted);width:3em}
 .seg{display:flex;gap:6px}
 .loopchip{font-size:12px}
+.newver{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;font-size:14px;margin-top:8px}
 .master{display:grid;grid-template-columns:auto 1fr 3.2em;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
 .tapbox{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--accent);border-radius:10px}
 .tapbtn{width:100%;padding:22px 12px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-fg);font:inherit;font-weight:700;font-size:17px;cursor:pointer;touch-action:manipulation;user-select:none}
@@ -110,7 +111,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 22</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 23</p>
+    <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -494,6 +496,11 @@ async function splitChorus(){
   finally{ $("chorusbtn").disabled=false; }
 }
 $("chorusbtn").addEventListener("click",splitChorus);
+// ---- new-version notice (web-site version; GitHub Pages lets browsers reuse an old page for ~10 minutes) ----
+(()=>{ if(!window.STEM_SITE) return; const mine=+((document.querySelector(".sub").textContent.match(/版 (\d+)/)||[])[1]||0);
+  const check=()=>fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"}).then(r=>r.text()).then(t=>{const v=+((t.match(/版 (\d+)/)||[])[1]||0); if(v>mine) $("newver").hidden=false}).catch(()=>{});
+  setTimeout(check,3000); setInterval(check,5*60*1000);
+  $("newverbtn").addEventListener("click",()=>{ location.replace(location.pathname+"?v="+Date.now()) }); })();
 // ---- mp3 export (web-site version only; downloads are blocked inside claude.ai) ----
 function refreshExport(){ if(!window.STEM_SITE) return; $("exportpanel").hidden=!Object.keys(buffers).length;
   const opts=[["mix","今の音量で混ぜた音（聞こえているとおり）"],...PARTS.filter(p=>buffers[p.k]).map(p=>[p.k,(p.k==="vocals"&&buffers.chorus?"メインボーカル":p.ja)+"だけ"])];
