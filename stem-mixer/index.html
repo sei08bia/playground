@@ -111,7 +111,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 26</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 27</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -730,6 +730,7 @@ function mapDowns(oldBeats, newBeats) { // keep bar lines at the same times
 // ---------- fret choice ----------
 // 押さえ方: 左手の位置 p（人差し指のフレット）を状態にして、指4本で届く範囲で弾き、
 // 速いフレーズほど手の移動を高くつける動的計画法
+const FINGER_VER = 26; // bump when the fingering rules change: saved TABs without manual edits are re-fingered on open
 function assignFrets(notes) {
   const n = notes.length; if (!n) return;
   const SPAN = 3; // index..pinky = p..p+3
@@ -796,7 +797,7 @@ async function buildTab() {
     for (let i = 0; i < tab.notes.length - 1; i++) tab.notes[i].len = Math.max(1, Math.min(tab.notes[i].len, tab.notes[i + 1].s - tab.notes[i].s));
     const low = tab.notes.filter(n => n.m < 28).length; tab.five = low >= 3 && low >= tab.notes.length * 0.01;
     if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; });
-    setStrings(tab.five); assignFrets(tab.notes);
+    setStrings(tab.five); assignFrets(tab.notes); tab.fv = FINGER_VER;
     // downbeat: where bass notes land most on bar starts
     stage = "拍子"; tab.downs = detectDowns(tab.beats, tab.notes) || null; tab.shift = 0;
     stage = "TAB の表示"; sel = -1; loop = null; drawTab(); saveTab();
@@ -807,7 +808,7 @@ async function buildTab() {
 }
 
 // ---------- save ----------
-async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, five: !!tab.five, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
+async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, five: !!tab.five, fv: tab.fv || 0, manual: !!tab.manual, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
   t.objectStore("tabs").put({ id: curSongId, tab: clean }); } catch (e) { console.warn("save failed", e); } }
 async function loadTab(id) { try { const d = await Promise.race([idb(), new Promise((_, j) => setTimeout(() => j(0), 3000))]); return await new Promise(res => { const q = d.transaction("tabs").objectStore("tabs").get(id); q.onsuccess = () => res(q.result && q.result.tab); q.onerror = () => res(null); }); } catch (e) { return null; } }
 function tabSaveAs(id) { curSongId = id; saveTab(); }
@@ -815,8 +816,10 @@ async function tabOnSong() {
   tab = null; sel = -1; loop = null; closeSheet(); $("loopoff").hidden = true;
   const id = curSongId; drawTab(); const t = id && id !== "tmp" ? await loadTab(id) : null;
   if (id !== curSongId) return;
-  tab = t || null; setStrings(!!(tab && tab.five)); drawTab();
-  $("tabstatus").textContent = tab ? `保存した TAB（${tab.notes.length}音）を開きました。` : "分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。";
+  tab = t || null; setStrings(!!(tab && tab.five));
+  let refingered = false; if (tab && tab.fv !== FINGER_VER && !tab.manual) { assignFrets(tab.notes); tab.fv = FINGER_VER; saveTab(); refingered = true; }
+  drawTab();
+  $("tabstatus").textContent = tab ? `保存した TAB（${tab.notes.length}音）を開きました。` + (refingered ? "押さえ方を新しい決め方で付け直しました。" : "") : "分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。";
 }
 
 // ---------- draw (五線譜 + TAB, VexFlow) ----------
@@ -1007,7 +1010,7 @@ function updateSheet() {
     b.onclick = () => { nt.str = i; nt.fret = f; commit(); }; box.appendChild(b); });
   $("sh-loop").classList.toggle("on", !!loop && loop.bar === bar);
 }
-function commit() { saveTab(); const keep = sel; drawTab(); sel = keep; refreshSel(); updateSheet(); }
+function commit() { if (tab) tab.manual = true; saveTab(); const keep = sel; drawTab(); sel = keep; refreshSel(); updateSheet(); }
 function setPitch(m) { const nt = tab.notes[sel]; if (m < STR[STR.length - 1].m || m > 43 + 24) return;
   let i = nt.str; if (m - STR[i].m < 0 || m - STR[i].m > 24) { i = STR.findIndex(s => m - s.m >= 0 && m - s.m <= MAXF); if (i < 0) i = STR.length - 1; }
   nt.m = m; nt.str = i; nt.fret = m - STR[i].m; commit(); hear(m); }
@@ -1042,8 +1045,8 @@ window.addEventListener("error", e => { const st = $("tabstatus"); if (st && $("
 let redoArmed = false;
 $("tabredo").onclick = () => { if (!redoArmed) { redoArmed = true; $("tabredo").textContent = "直した所も消えます。もう一度押す"; setTimeout(() => { redoArmed = false; $("tabredo").textContent = "作りなおす"; }, 3500); return; }
   redoArmed = false; $("tabredo").textContent = "作りなおす"; closeSheet(); buildTab(); };
-$("tabfinger").onclick = () => { assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); $("tabstatus").textContent = "弾きやすい押さえ方に付け直しました（音の高さはそのまま）。"; };
-$("tabstrings").onclick = () => { tab.five = !tab.five; if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; }); setStrings(tab.five); assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); };
+$("tabfinger").onclick = () => { assignFrets(tab.notes); tab.fv = FINGER_VER; tab.manual = false; saveTab(); closeSheet(); drawTab(); $("tabstatus").textContent = "弾きやすい押さえ方に付け直しました（音の高さはそのまま）。"; };
+$("tabstrings").onclick = () => { tab.five = !tab.five; if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; }); setStrings(tab.five); assignFrets(tab.notes); tab.fv = FINGER_VER; saveTab(); closeSheet(); drawTab(); };
 // ---- tap to set the beat ----
 let taps = null;
 function fitTaps(ts) {
