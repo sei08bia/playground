@@ -71,7 +71,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .btn.danger{color:var(--mute)}
 .follow{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
-#tabview{display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow-y:auto;overflow-x:hidden}
+#tabview{display:flex;flex-direction:column;gap:6px;max-height:max(70vh,600px);overflow-y:auto;overflow-x:hidden}
 .trow{position:relative;flex:none;cursor:pointer;touch-action:manipulation;overflow:hidden}
 .trow .cur{position:absolute;top:6px;height:190px;width:2px;background:var(--accent);opacity:.8;pointer-events:none}
 #tabview .vn.now path{fill:var(--c-bass);stroke:var(--c-bass)}#tabview .vn.now text{fill:var(--c-bass)}
@@ -110,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 15</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 17</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -123,7 +123,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       <div class="bar"><i id="jobbar"></i></div>
       <div class="status" id="jobstatus"></div>
     </div>
-    <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、パソコンなら5〜15分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
+    <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
   </div>
 
   <div class="panel">
@@ -161,6 +161,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       <button class="btn primary" id="tabmake">TAB を作る</button>
       <span class="seg" id="tabmode" hidden><button class="btn on" id="mode-play">タップで再生</button><button class="btn" id="mode-edit">タップで直す</button></span>
       <button class="btn" id="tabstrings" hidden>5弦にする</button>
+      <button class="btn" id="tabfinger" hidden>押さえ方を整え直す</button>
       <button class="btn" id="tabcopy" hidden>テキストでコピー</button>
       <button class="btn" id="tabredo" hidden>作りなおす</button>
       <label class="follow" id="tabfollowlab" hidden><input type="checkbox" id="tabfollow" checked> 再生位置についていく</label>
@@ -347,7 +348,7 @@ $("del").addEventListener("click",async()=>{const s=songs[+$("song").value]; if(
   $("del").dataset.armed="";$("del").textContent="削除"; await dbDel(s.id); loadSong(await refreshList())});
 
 // ---- separation (Demucs 6 parts, runs in Web Workers)
-const SEG=343980, STRIDE=Math.floor(SEG*0.75);
+const SEG=343980, STRIDE=Math.floor(SEG*0.9);
 let modelBytes=null, cancelFlag=false, workers=[];
 async function getModel(onp){
   if(modelBytes) return modelBytes;
@@ -382,12 +383,22 @@ async function separateFile(file){
     const c=ensureCtx(), out={}; PARTS.forEach(p=>out[p.k]=c.createBuffer(2,len,SR));
     const ORDER=["drums","bass","other","vocals","guitar","piano"];
     const nW=Math.max(1,Math.min(4,Math.floor((navigator.hardwareConcurrency||2)/2),navigator.deviceMemory&&navigator.deviceMemory<=4?1:4));
-    job(title,"AIを起動中…",0);
+    job(title,"AIを起動中…（GPU が使えるか確かめています）",0);
     const base=new URL(".",location.href).href;
-    workers=await Promise.all(Array.from({length:nW},()=>new Promise((res,rej)=>{const wk=new Worker("worker.js");
-      wk.onmessage=e=>{if(e.data.type==="ready") res(wk); else if(e.data.type==="error") rej(new Error(e.data.message))};
-      wk.onerror=e=>rej(new Error(e.message||"worker error"));
-      wk.postMessage({type:"init",base,model:model.slice()})})));
+    const startWorker=(gpu,extra)=>new Promise((res,rej)=>{const wk=new Worker(gpu?"worker.js?gpu=1":"worker.js");
+      const to=setTimeout(()=>{wk.terminate();rej(new Error("起動に時間がかかりすぎました"))},gpu?90000:120000);
+      wk.onmessage=e=>{if(e.data.type==="ready"){clearTimeout(to);res(wk)} else if(e.data.type==="error"){clearTimeout(to);wk.terminate();rej(new Error(e.data.message))}};
+      wk.onerror=e=>{clearTimeout(to);rej(new Error(e.message||"worker error"))};
+      wk.postMessage(Object.assign({type:"init",base,model:model.slice()},extra||{}))});
+    let gpuWk=null;
+    if(navigator.gpu){ try{ const bins=[]; for(const f of ["ort/jsep0.wasm","ort/jsep1.wasm"]){const r=await fetch(f); if(!r.ok) throw new Error(f); bins.push(new Uint8Array(await r.arrayBuffer()))}
+        const wb=new Uint8Array(bins[0].length+bins[1].length); wb.set(bins[0]); wb.set(bins[1],bins[0].length);
+        gpuWk=await startWorker(true,{wasmBinary:wb.buffer}); }catch(e){ console.warn("GPU not used:",e); gpuWk=null } }
+    if(cancelFlag) return;
+    job(title,gpuWk?"AIを起動中…（GPU を使います）":"AIを起動中…（GPU は使えないので CPU で計算します）",0);
+    const cpuN=gpuWk?1:nW;
+    workers=(await Promise.all(Array.from({length:cpuN},()=>startWorker(false)))); if(gpuWk) workers.unshift(gpuWk);
+    const how=gpuWk?"GPU＋CPU":"CPU×"+cpuN;
     if(cancelFlag) return;
     let next=0, done=0; const t0=performance.now();
     await new Promise((resolve,reject)=>{
@@ -398,7 +409,7 @@ async function separateFile(file){
           ORDER.forEach((k,si)=>{for(let ch=0;ch<2;ch++){const dst=out[k].getChannelData(ch), src=r.subarray((si*2+ch)*SEG,(si*2+ch)*SEG+n);
             for(let i=0;i<n;i++) dst[o+i]+=src[i]*w[i]}});
           done++; const el=(performance.now()-t0)/1000, rem=el/done*(offsets.length-done);
-          job(title,`分けています… ${done}/${offsets.length}　残り約${rem>90?Math.round(rem/60)+"分":Math.max(1,Math.round(rem))+"秒"}`,done/offsets.length);
+          job(title,`分けています（${how}）… ${done}/${offsets.length}　残り約${rem>90?Math.round(rem/60)+"分":Math.max(1,Math.round(rem))+"秒"}`,done/offsets.length);
           if(done===offsets.length) resolve(); else feed(wk)};
         wk.postMessage({type:"run",id,mix},[mix.buffer])};
       job(title,`分けています… 0/${offsets.length}`,0);
@@ -615,19 +626,41 @@ function mapDowns(oldBeats, newBeats) { // keep bar lines at the same times
 }
 
 // ---------- fret choice ----------
+// 押さえ方: 左手の位置 p（人差し指のフレット）を状態にして、指4本で届く範囲で弾き、
+// 速いフレーズほど手の移動を高くつける動的計画法
 function assignFrets(notes) {
-  const cands = notes.map(nt => STR.map((s, i) => ({ i, f: nt.m - s.m })).filter(c => c.f >= 0 && c.f <= MAXF));
-  let prev = [{ cost: 0, hand: 3, path: [] }];
-  cands.forEach((cs, k) => {
-    if (!cs.length) { prev = prev.map(p => ({ ...p, path: [...p.path, null] })); return; }
-    prev = cs.map(c => { let best = null;
-      for (const p of prev) { const hand = c.f === 0 ? p.hand : c.f, move = c.f === 0 ? 0 : Math.abs(c.f - p.hand);
-        const cost = p.cost + move + 0.08 * c.f + (c.f > 12 ? 1 : 0) + (c.f === 0 ? 0.3 : 0);
-        if (!best || cost < best.cost) best = { cost, hand, path: p.path }; }
-      return { cost: best.cost, hand: best.hand, path: [...best.path, c] }; });
-  });
-  const best = prev.reduce((a, b) => a.cost <= b.cost ? a : b);
-  best.path.forEach((c, k) => { if (c) { notes[k].str = c.i; notes[k].fret = c.f; } else { notes[k].str = 3; notes[k].fret = 0; } });
+  const n = notes.length; if (!n) return;
+  const SPAN = 3; // index..pinky = p..p+3
+  const states = notes.map(nt => { const out = [];
+    STR.forEach((st, i) => { const f = nt.m - st.m; if (f < 0 || f > MAXF) return;
+      if (f === 0) out.push({ i, f, p: -1 }); // open string: hand stays where it is
+      else for (let q = Math.max(1, f - SPAN); q <= f; q++) out.push({ i, f, p: q }); });
+    return out; });
+  const local = c => { let v = 0.02 * c.f + (c.f > 0 ? 0.04 * c.p : 0) + (c.f > 12 ? 0.6 + 0.3 * (c.f - 12) : 0) + (c.f > 15 ? 3 : 0);
+    if (c.f > 0) { const d = c.f - c.p; v += d === SPAN ? 0.25 : d === 2 ? 0.05 : 0; if (c.p >= 9 && d === SPAN) v += 0.4; } // pinky stretch
+    return v; };
+  let cost = [], hand = [], back = [];
+  const first = states[0];
+  cost.push(first.map(c => local(c)));
+  hand.push(first.map(c => c.f === 0 ? 1 : c.p)); back.push(first.map(() => -1));
+  for (let k = 1; k < n; k++) {
+    const cs = states[k], ps = states[k - 1], dt = Math.max(1, notes[k].s - notes[k - 1].s);
+    const speed = dt <= 1 ? 2 : dt === 2 ? 1.4 : dt <= 4 ? 1 : 0.6;
+    const cc = [], hh = [], bb = [];
+    if (!cs.length) { states[k] = ps.map(c => ({ ...c })); cost.push(cost[k - 1].slice()); hand.push(hand[k - 1].slice()); back.push(ps.map((_, j) => j)); continue; }
+    cs.forEach(c => { let best = Infinity, bj = -1, bh = 3;
+      ps.forEach((q, j) => { const ph = hand[k - 1][j]; const nh = c.f === 0 ? ph : c.p;
+        let v = cost[k - 1][j] + local(c);
+        if (nh !== ph) { const d = Math.abs(nh - ph); let sh = (0.3 + 0.35 * d + (d > 4 ? 1.2 * (d - 4) : 0)) * speed; if (q.f === 0 && ph <= 3) sh *= 0.6; v += sh; }
+        if (c.f === 0 && ph >= 4) v += (0.6 + 0.15 * (ph - 4)) * (dt <= 2 ? 1.5 : 1); // open strings feel odd once the hand is up the neck
+        const ds = Math.abs(c.i - q.i); v += ds * 0.06 + (ds >= 2 ? 0.08 * speed : 0);
+        if (c.i === q.i && c.f === q.f) v -= 0.05;
+        if (v < best) { best = v; bj = j; bh = nh; } });
+      cc.push(best); hh.push(bh); bb.push(bj); });
+    cost.push(cc); hand.push(hh); back.push(bb);
+  }
+  let j = 0; cost[n - 1].forEach((v, i) => { if (v < cost[n - 1][j]) j = i; });
+  for (let k = n - 1; k >= 0; k--) { const c = states[k][j]; if (c) { notes[k].str = c.i; notes[k].fret = c.f; } j = back[k][j]; if (j < 0 && k > 0) j = 0; }
 }
 
 // ---------- build ----------
@@ -734,7 +767,7 @@ const rowH = () => STR.length > 4 ? 285 : 265;
 function drawTab() {
   const view = $("tabview"), keepTop = view.scrollTop; view.innerHTML = ""; tabRows = []; lastRow = -1;
   const has = !!tab;
-  ["gridbtns", "tabmode", "tabstrings", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
+  ["gridbtns", "tabmode", "tabstrings", "tabfinger", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
   $("tabmake").hidden = has; $("tabtext").hidden = true;
   if (!has) { $("tabinfo").textContent = ""; return; }
   if (!window.Vex) { $("tabstatus").textContent = "楽譜を描く部品を読みこめませんでした。ページを開き直してください。"; return; }
@@ -903,6 +936,7 @@ window.addEventListener("error", e => { const st = $("tabstatus"); if (st && $("
 let redoArmed = false;
 $("tabredo").onclick = () => { if (!redoArmed) { redoArmed = true; $("tabredo").textContent = "直した所も消えます。もう一度押す"; setTimeout(() => { redoArmed = false; $("tabredo").textContent = "作りなおす"; }, 3500); return; }
   redoArmed = false; $("tabredo").textContent = "作りなおす"; closeSheet(); buildTab(); };
+$("tabfinger").onclick = () => { assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); $("tabstatus").textContent = "弾きやすい押さえ方に付け直しました（音の高さはそのまま）。"; };
 $("tabstrings").onclick = () => { tab.five = !tab.five; if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; }); setStrings(tab.five); assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); };
 // ---- tap to set the beat ----
 let taps = null;
@@ -984,7 +1018,7 @@ function tabTick() {
   if (!tab || !tabRows.length) return;
   const g = timeToSlot(now()), L = tabLayout; if (!L || !L.bars) return; const r = Math.floor(barAt(L.bars, g) / L.bpr);
   if (lastRow !== r) { if (tabRows[lastRow]) tabRows[lastRow].cur.hidden = true; lastRow = r;
-    if (tabRows[r] && playing && $("tabfollow").checked) { const v = $("tabview"), el = (tabRows[r - 1] || tabRows[r]).div; v.scrollTo({ top: v.scrollTop + el.getBoundingClientRect().top - v.getBoundingClientRect().top - 4, behavior: "smooth" }); } }
+    if (tabRows[r] && playing && $("tabfollow").checked) { const v = $("tabview"), el = tabRows[r].div; v.scrollTo({ top: v.scrollTop + el.getBoundingClientRect().top - v.getBoundingClientRect().top - 4, behavior: "smooth" }); } }
   const row = tabRows[r]; if (row && row.drawn) { const x = slotX(row, g); if (x != null) { row.cur.style.left = x + "px"; row.cur.hidden = !(playing || offset > 0); } }
   const gi = Math.floor(g);
   for (const n of tab.notes) if (n._els && n._els.length) { const on = playing && gi >= n.s && gi < n.s + n.len; if (n._on !== on) { n._on = on; n._els.forEach(e => e.classList.toggle("now", on)); } }

@@ -1,5 +1,6 @@
-// 曲の一部分（約7.8秒）を6パートに分ける。ONNX Runtime (wasm) で Demucs を動かす
-importScripts("ort/ort.wasm.min.js");
+// 曲の一部分（約7.8秒）を6パートに分ける。ONNX Runtime Web で Demucs を動かす（?gpu=1 なら WebGPU）
+const GPU = self.location.search.indexOf("gpu=1") >= 0;
+importScripts(GPU ? "ort/ort.webgpu.min.js" : "ort/ort.wasm.min.js");
 const L = 343980, N = 4096, HOP = 1024, F = 2048, LE = 336, PAD = 1536, S = 6, LOG = 12;
 let session = null;
 
@@ -67,8 +68,18 @@ onmessage = async (e) => {
     if (d.type === "init") {
       ort.env.wasm.wasmPaths = d.base + "ort/";
       ort.env.wasm.numThreads = 1;
-      session = await ort.InferenceSession.create(d.model, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
-      postMessage({ type: "ready" });
+      if (GPU) {
+        if (!self.navigator || !navigator.gpu) throw new Error("WebGPU なし");
+        const ad = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }); if (!ad) throw new Error("GPU が見つからない");
+        if (d.wasmBinary) ort.env.wasm.wasmBinary = d.wasmBinary;
+        session = await ort.InferenceSession.create(d.model, { executionProviders: ["webgpu"], graphOptimizationLevel: "all" });
+        // warm-up (shader compile) and sanity check
+        const z = new Float32Array(2 * L), r = await session.run({ mix: new ort.Tensor("float32", z, [1, 2, L]), mag: new ort.Tensor("float32", new Float32Array(4 * F * LE), [1, 4, F, LE]) });
+        const w = r.wave.data; if (!w || w.length !== S * 2 * L || !Number.isFinite(w[1000])) throw new Error("GPU の結果がおかしい");
+      } else {
+        session = await ort.InferenceSession.create(d.model, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      }
+      postMessage({ type: "ready", gpu: GPU });
     } else if (d.type === "run") {
       const mix = d.mix, mag = spec(mix);
       const r = await session.run({ mix: new ort.Tensor("float32", mix, [1, 2, L]), mag: new ort.Tensor("float32", mag, [1, 4, F, LE]) });
