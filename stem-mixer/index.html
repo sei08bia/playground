@@ -6,18 +6,18 @@
 :root{
   --bg:#eef0f3; --panel:#ffffff; --fg:#1d2430; --muted:#667085; --line:#d7dce3; --accent:#2f6bd8; --accent-fg:#fff;
   --track:#dfe3ea; --mute:#c2412d; --solo:#c48a00;
-  --c-vocals:#d6457a; --c-drums:#d97a1c; --c-bass:#3a8f5c; --c-guitar:#8a5cd6; --c-piano:#2f8fb8; --c-other:#7c8798;
+  --c-vocals:#d6457a; --c-drums:#d97a1c; --c-bass:#3a8f5c; --c-guitar:#8a5cd6; --c-piano:#2f8fb8; --c-other:#7c8798; --c-chorus:#c25fb0;
   --font:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#14171c; --panel:#1d2128; --fg:#e7eaf0; --muted:#98a2b3; --line:#2e343d; --accent:#6c9cff; --accent-fg:#0d1320;
   --track:#2c323b; --mute:#ef6a55; --solo:#f0b429;
-  --c-vocals:#f06b9b; --c-drums:#f39a45; --c-bass:#5cc285; --c-guitar:#a985f0; --c-piano:#5cb8e0; --c-other:#a3adbd; color-scheme:dark}}
+  --c-vocals:#f06b9b; --c-drums:#f39a45; --c-bass:#5cc285; --c-guitar:#a985f0; --c-piano:#5cb8e0; --c-other:#a3adbd; --c-chorus:#e58ad2; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#14171c; --panel:#1d2128; --fg:#e7eaf0; --muted:#98a2b3; --line:#2e343d; --accent:#6c9cff; --accent-fg:#0d1320;
   --track:#2c323b; --mute:#ef6a55; --solo:#f0b429;
-  --c-vocals:#f06b9b; --c-drums:#f39a45; --c-bass:#5cc285; --c-guitar:#a985f0; --c-piano:#5cb8e0; --c-other:#a3adbd; color-scheme:dark}
+  --c-vocals:#f06b9b; --c-drums:#f39a45; --c-bass:#5cc285; --c-guitar:#a985f0; --c-piano:#5cb8e0; --c-other:#a3adbd; --c-chorus:#e58ad2; color-scheme:dark}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.6}
 .wrap{max-width:720px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
 h1{font-size:22px;margin:0;text-wrap:balance}
@@ -110,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 17</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 18</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -129,6 +129,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   <div class="panel">
     <label class="lab" for="song">曲をえらぶ</label>
     <div class="songrow"><select id="song"></select><button class="del" id="del" hidden>削除</button></div>
+    <button class="btn" id="chorusbtn" hidden>コーラスを分ける（ボーカルをメインとコーラスに）</button>
     <div class="transport">
       <button class="play" id="play" aria-label="再生" disabled>▶</button>
       <div class="seek">
@@ -150,6 +151,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       <button data-p="bassonly">ベースだけ</button>
       <button data-p="drumsonly">ドラムだけ</button>
       <button data-p="nodrums">ドラムなし</button>
+      <button data-p="chorusonly" class="needchorus" hidden>コーラスだけ</button>
+      <button data-p="nochorus" class="needchorus" hidden>コーラスなし</button>
     </div>
   </div>
 
@@ -206,9 +209,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <script>
 const PARTS=[
   {k:"vocals",ja:"ボーカル"},{k:"drums",ja:"ドラム"},{k:"bass",ja:"ベース"},
-  {k:"guitar",ja:"ギター"},{k:"piano",ja:"ピアノ"},{k:"other",ja:"その他"}];
+  {k:"guitar",ja:"ギター"},{k:"piano",ja:"ピアノ"},{k:"other",ja:"その他"},{k:"chorus",ja:"コーラス"}];
 const PRESETS={
-  all:{}, karaoke:{vocals:0}, vocalonly:{only:"vocals"}, bassonly:{only:"bass"}, drumsonly:{only:"drums"}, nodrums:{drums:0}};
+  all:{}, karaoke:{vocals:0}, vocalonly:{only:"vocals"}, bassonly:{only:"bass"}, drumsonly:{only:"drums"}, nodrums:{drums:0}, chorusonly:{only:"chorus"}, nochorus:{chorus:0}};
 const $=id=>document.getElementById(id);
 let ctx=null, buffers={}, nodes={}, state={}, duration=0, startedAt=0, offset=0, playing=false, seeking=false, loadToken=0;
 PARTS.forEach(p=>state[p.k]={vol:100,mute:false,solo:false});
@@ -235,11 +238,15 @@ function gainFor(k){
   const s=state[k]; if(s.mute||(anySolo&&!s.solo)) return 0; return s.vol/100;
 }
 function apply(){
+  const hasCh=!!buffers.chorus; document.querySelectorAll(".needchorus").forEach(b=>b.hidden=!hasCh);
+  const vl=document.querySelector("#row-vocals .name span:last-child"); if(vl) vl.firstChild.textContent=hasCh?"メインボーカル":"ボーカル";
+  if($("chorusbtn")) $("chorusbtn").hidden=!buffers.vocals||hasCh;
   PARTS.forEach(p=>{
     const k=p.k,s=state[k],g=gainFor(k);
     $("v-"+k).value=s.vol; $("t-"+k).textContent=s.vol+"%";
     $("m-"+k).classList.toggle("on",s.mute); $("s-"+k).classList.toggle("on",s.solo);
     $("row-"+k).classList.toggle("silent",g===0||!buffers[k]);
+    if(k==="chorus") $("row-"+k).hidden=!buffers.chorus;
     if(nodes[k]) nodes[k].gain.gain.setTargetAtTime(g,ctx.currentTime,0.015);
   });
 }
@@ -428,6 +435,62 @@ async function separateFile(file){
     }catch(e){$("jobstatus").textContent="できました（この端末への保存はできませんでした。ページを閉じると消えます）。"}
   }catch(e){ console.error(e); endJob(); job(title,"分けられませんでした: "+e.message+"。ほかのファイルで試すか、パソコンで開いてみてください。",0) }
 }
+// ---- chorus split (UVR-MDX-NET KARA 2, MIT) ----
+const KCH=261120, KSTRIDE=Math.floor(KCH*0.8);
+let karaBytes=null, jsepBytes=null;
+async function fetchParts(names){const bs=[];for(const f of names){const r=await fetch(f); if(!r.ok) throw new Error("データを読みこめませんでした"); bs.push(new Uint8Array(await r.arrayBuffer()))}
+  const all=new Uint8Array(bs.reduce((a,x)=>a+x.length,0)); let o=0; for(const x of bs){all.set(x,o);o+=x.length} return all}
+function startW(file,gpu,model,extra){return new Promise((res,rej)=>{const wk=new Worker(file+(gpu?"?gpu=1":""));
+  const to=setTimeout(()=>{wk.terminate();rej(new Error("起動に時間がかかりすぎました"))},gpu?90000:120000);
+  wk.onmessage=e=>{if(e.data.type==="ready"){clearTimeout(to);res(wk)} else if(e.data.type==="error"){clearTimeout(to);wk.terminate();rej(new Error(e.data.message))}};
+  wk.onerror=e=>{clearTimeout(to);rej(new Error(e.message||"worker error"))};
+  wk.postMessage(Object.assign({type:"init",base:new URL(".",location.href).href,model:model.slice()},extra||{}))})}
+async function splitChorus(){
+  const v=buffers.vocals; if(!v||buffers.chorus) return;
+  cancelFlag=false; $("chorusbtn").disabled=true; $("drop").classList.add("busy");
+  const title=($("status").textContent||"").replace(/（.*$/,"")||"この曲";
+  try{
+    job(title,"コーラス用の AI を準備中…（初回だけ約50MBを読みこみます）",0);
+    if(!karaBytes) karaBytes=await fetchParts([0,1,2,3,4].map(i=>`model/kara${i}.wasm`));
+    const len=v.length, L0=v.getChannelData(0), R0=v.numberOfChannels>1?v.getChannelData(1):L0;
+    let peak=1e-9; for(let i=0;i<len;i++){peak=Math.max(peak,Math.abs(L0[i]),Math.abs(R0[i]))}
+    job(title,"AIを起動中…（GPU が使えるか確かめています）",0);
+    let gpuWk=null;
+    if(navigator.gpu){try{ if(!jsepBytes) jsepBytes=await fetchParts(["ort/jsep0.wasm","ort/jsep1.wasm"]); gpuWk=await startW("kworker.js",true,karaBytes,{wasmBinary:jsepBytes.slice().buffer}) }catch(e){console.warn("GPU not used:",e);gpuWk=null}}
+    if(cancelFlag) return;
+    const cpuN=gpuWk?0:Math.max(1,Math.min(2,Math.floor((navigator.hardwareConcurrency||2)/2)));
+    workers=await Promise.all(Array.from({length:cpuN},()=>startW("kworker.js",false,karaBytes))); if(gpuWk) workers.unshift(gpuWk);
+    const how=gpuWk?"GPU":"CPU×"+cpuN;
+    const offs=[]; for(let o=0;o<len;o+=KSTRIDE) offs.push(o);
+    const w=new Float32Array(KCH); for(let i=0;i<KCH;i++) w[i]=Math.min(i+1,KCH-i)/(KCH/2);
+    const sep=[new Float32Array(len),new Float32Array(len)], sumw=new Float32Array(len);
+    for(const o of offs){const n=Math.min(KCH,len-o); for(let i=0;i<n;i++) sumw[o+i]+=w[i]}
+    let next=0, done=0; const t0=performance.now();
+    await new Promise((resolve,reject)=>{
+      const feed=wk=>{ if(cancelFlag) return resolve(); if(next>=offs.length) return; const id=next++, o=offs[id], n=Math.min(KCH,len-o);
+        const mix=new Float32Array(2*KCH); for(let i=0;i<n;i++){mix[i]=L0[o+i]/peak; mix[KCH+i]=R0[o+i]/peak}
+        wk.onmessage=e=>{const d=e.data; if(d.type==="error") return reject(new Error(d.message));
+          for(let c=0;c<2;c++){const src=d.out.subarray(c*KCH,c*KCH+n), dst=sep[c]; for(let i=0;i<n;i++) dst[o+i]+=src[i]*w[i]}
+          done++; const el=(performance.now()-t0)/1000, rem=el/done*(offs.length-done);
+          job(title,`コーラスを分けています（${how}）… ${done}/${offs.length}　残り約${rem>90?Math.round(rem/60)+"分":Math.max(1,Math.round(rem))+"秒"}`,done/offs.length);
+          if(done===offs.length) resolve(); else feed(wk)};
+        wk.postMessage({type:"run",id,mix},[mix.buffer])};
+      job(title,`コーラスを分けています（${how}）… 0/${offs.length}`,0); workers.forEach(feed);
+    });
+    if(cancelFlag) return;
+    const c=ensureCtx(), lead=c.createBuffer(2,len,v.sampleRate), back=c.createBuffer(2,len,v.sampleRate);
+    for(let ch=0;ch<2;ch++){const s0=ch?R0:L0, bd=back.getChannelData(ch), ld=lead.getChannelData(ch), sp=sep[ch];
+      for(let i=0;i<len;i++){const b=sumw[i]>0?sp[i]/sumw[i]*peak:0; bd[i]=b; ld[i]=s0[i]-1.065*b}}
+    endJob();
+    const nb=Object.assign({},buffers,{vocals:lead,chorus:back}); const keepTab=tab; setBuffers(nb,$("status").textContent);
+    job(title,"コーラスを分けました。「コーラス」の行で音量を変えられます。",1);
+    try{ const s=songs[+$("song").value]; if(s&&s.saved&&curSongId===s.id){ const rec=await dbGet(s.id);
+        const toI16=b=>{const n=b.length,a=new Int16Array(2*n); for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch); for(let i=0;i<n;i++) a[ch*n+i]=Math.max(-1,Math.min(1,d[i]))*32767} return a};
+        rec.stems.vocals=toI16(lead); rec.stems.chorus=toI16(back); await dbPut(rec); $("jobstatus").textContent+="（この端末にも保存しました）"; } }catch(e){console.warn(e)}
+  }catch(e){ console.error(e); endJob(); job(title,"コーラスを分けられませんでした: "+e.message,0) }
+  finally{ $("chorusbtn").disabled=false; }
+}
+$("chorusbtn").addEventListener("click",splitChorus);
 const drop=$("drop");
 drop.addEventListener("click",()=>$("files").click());
 drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("files").click()}});
