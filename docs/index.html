@@ -112,7 +112,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 24</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 25</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -754,7 +754,8 @@ function assignFrets(notes) {
     cs.forEach(c => { let best = Infinity, bj = -1, bh = 3;
       ps.forEach((q, j) => { const ph = hand[k - 1][j]; const nh = c.f === 0 ? ph : c.p;
         let v = cost[k - 1][j] + local(c);
-        if (nh !== ph) { const d = Math.abs(nh - ph); let sh = (d <= 1 ? 0.1 : 0.15 + 0.3 * (d - 1) + (d > 4 ? 1.0 * (d - 4) : 0)) * speed; if (q.f === 0 && ph <= 3) sh *= 0.6; v += sh; }
+        if (nh !== ph) { const d = Math.abs(nh - ph); let sh = (d <= 1 ? 0.1 : 0.15 + 0.3 * (d - 1) + (d > 4 ? 1.0 * (d - 4) : 0)) * speed; if (q.f === 0 && ph <= 3) sh *= 0.6; v += sh;
+          if (cs.some(x => x.f > 0 && x.p === ph)) v += 0.5 + 0.2 * d; } // this note was reachable without moving: don't shift yet
         if (c.f === 0) v += 0.5 + (ph >= 4 ? (0.6 + 0.15 * (ph - 4)) * (dt <= 2 ? 1.5 : 1) : 0); // open strings only when they save a shift
         const ds = Math.abs(c.i - q.i), dm = Math.abs(notes[k].m - notes[k - 1].m);
         v += ds * 0.06 + (ds >= 2 ? 0.08 * speed : 0) + (ds >= 3 ? 0.8 : 0); // skipping strings
