@@ -55,7 +55,7 @@ onmessage = async (e) => {
   const d = e.data;
   try {
     if (d.type === "init") {
-      ort.env.wasm.wasmPaths = d.base + "ort/"; ort.env.wasm.numThreads = 1;
+      ort.env.wasm.wasmPaths = d.base + "ort/"; ort.env.wasm.numThreads = GPU ? 1 : Math.max(1, d.threads || 1);
       if (GPU) {
         if (!self.navigator || !navigator.gpu) throw new Error("WebGPU なし");
         const ad = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }); if (!ad) throw new Error("GPU が見つからない");

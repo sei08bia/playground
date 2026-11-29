@@ -110,7 +110,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 19</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 20</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -158,6 +158,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   </div>
 
   <div class="panel" id="strips"></div>
+
+  <div class="panel" id="exportpanel" hidden>
+    <label class="lab" for="exportwhat">mp3 で保存</label>
+    <div class="songrow"><select id="exportwhat"></select><button class="btn primary" id="exportbtn">ダウンロード</button></div>
+    <div class="status" id="exportstatus"></div>
+  </div>
 
   <div class="panel" id="tabpanel">
     <div class="tabhead"><label class="lab">ベース TAB</label><span class="tabinfo" id="tabinfo"></span></div>
@@ -315,6 +321,7 @@ function setBuffers(b,label){
   $("status").textContent=label; $("dur").textContent=fmt(duration); $("cur").textContent="0:00";
   $("play").disabled=!Object.keys(b).length; apply();
   if(typeof tabOnSong==="function") tabOnSong();
+  refreshExport();
 }
 // ---- songs: sample (files) + saved (IndexedDB)
 let songs=[];
@@ -422,12 +429,16 @@ function startW(file,gpu,model,extra){return new Promise((res,rej)=>{const wk=ne
   wk.postMessage(Object.assign({type:"init",base:new URL(".",location.href).href,model:model.slice()},extra||{}))})}
 // Worker pool: CPU workers always; the GPU joins only after its result for chunk 0 matches the CPU's and is not slower.
 async function runPool(opt){
-  const cpus=await Promise.all(Array.from({length:opt.cpuN},()=>startW(opt.file,false,opt.model)));
+  const cores=navigator.hardwareConcurrency||4; let cpuN=opt.cpuN, threads=1;
+  if(self.crossOriginIsolated===true){ cpuN=Math.max(1,Math.min(opt.cpuN,cores>=8?2:1)); threads=Math.max(1,Math.floor(cores/cpuN)); }
+  opt={...opt,cpuN};
+  const cpus=await Promise.all(Array.from({length:opt.cpuN},()=>startW(opt.file,false,opt.model,{threads})));
   workers=cpus.slice(); if(cancelFlag) return;
   let gpu=null, gstate="none";
   if(useGpu() && navigator.gpu){ try{ if(!jsepBytes) jsepBytes=await fetchParts(["ort/jsep0.wasm","ort/jsep1.wasm"]);
       gpu=await startW(opt.file,true,opt.model,{wasmBinary:jsepBytes.slice().buffer}); workers.push(gpu); gstate="checking"; }catch(e){ console.warn("GPU not used:",e); gpu=null } }
-  const how=()=>gstate==="on"?`GPU＋CPU×${opt.cpuN}`:gstate==="checking"?`CPU×${opt.cpuN}・GPU を確認中`:`CPU×${opt.cpuN}`;
+  const cpuLabel=threads>1?`CPU ${opt.cpuN}×${threads}スレッド`:`CPU×${opt.cpuN}`;
+  const how=()=>gstate==="on"?`GPU＋${cpuLabel}`:gstate==="checking"?`${cpuLabel}・GPU を確認中`:cpuLabel;
   let next=0, done=0, ref0=null, g0=null, tc=0, tg=0; const retry=[], idle=[];
   const dropGpu=why=>{ if(!gpu) return; console.warn("GPU off:",why); gstate="off"; try{gpu.terminate()}catch(e){} workers=workers.filter(x=>x!==gpu); gpu=null; };
   await new Promise((resolve,reject)=>{
@@ -481,6 +492,33 @@ async function splitChorus(){
   finally{ $("chorusbtn").disabled=false; }
 }
 $("chorusbtn").addEventListener("click",splitChorus);
+// ---- mp3 export (web-site version only; downloads are blocked inside claude.ai) ----
+function refreshExport(){ if(!window.STEM_SITE) return; $("exportpanel").hidden=!Object.keys(buffers).length;
+  const opts=[["mix","今の音量で混ぜた音（聞こえているとおり）"],...PARTS.filter(p=>buffers[p.k]).map(p=>[p.k,(p.k==="vocals"&&buffers.chorus?"メインボーカル":p.ja)+"だけ"])];
+  const cur=$("exportwhat").value; $("exportwhat").innerHTML=opts.map(([v,t])=>`<option value="${v}">${t}</option>`).join(""); if(opts.some(o=>o[0]===cur)) $("exportwhat").value=cur; }
+async function exportMp3(){
+  const what=$("exportwhat").value, st=$("exportstatus"); if(!window.lamejs){ st.textContent="mp3 の部品を読みこめませんでした。"; return; }
+  $("exportbtn").disabled=true;
+  try{
+    let L,R,sr;
+    if(what==="mix"){ st.textContent="混ぜています…"; const any=Object.values(buffers)[0]; sr=any.sampleRate; const n=Math.max(...Object.values(buffers).map(b=>b.length));
+      const oc=new OfflineAudioContext(2,n,sr), mg=oc.createGain(); mg.gain.value=+$("mastervol").value/100; mg.connect(oc.destination);
+      PARTS.forEach(p=>{const b=buffers[p.k]; if(!b) return; const s0=oc.createBufferSource(), g=oc.createGain(); s0.buffer=b; g.gain.value=gainFor(p.k); s0.connect(g).connect(mg); s0.start()});
+      const rb=await oc.startRendering(); L=rb.getChannelData(0); R=rb.getChannelData(1);
+    } else { const b=buffers[what]; sr=b.sampleRate; L=b.getChannelData(0); R=b.numberOfChannels>1?b.getChannelData(1):L; }
+    const enc=new lamejs.Mp3Encoder(2,sr,192), out=[], blk=1152, li=new Int16Array(blk), ri=new Int16Array(blk);
+    for(let i=0;i<L.length;i+=blk){ const m=Math.min(blk,L.length-i);
+      for(let j=0;j<m;j++){li[j]=Math.max(-1,Math.min(1,L[i+j]))*32767; ri[j]=Math.max(-1,Math.min(1,R[i+j]))*32767}
+      const d=enc.encodeBuffer(li.subarray(0,m),ri.subarray(0,m)); if(d.length) out.push(new Uint8Array(d));
+      if((i/blk)%400===0){ st.textContent=`mp3 にしています… ${Math.round(i/L.length*100)}%`; await new Promise(r=>setTimeout(r,0)); } }
+    const end=enc.flush(); if(end.length) out.push(new Uint8Array(end));
+    const name=(($("status").textContent||"song").replace(/（.*$/,"").trim()||"song")+"_"+$("exportwhat").selectedOptions[0].textContent.replace(/（.*$/,"").replace(/[\\/:*?"<>|]/g,"")+".mp3";
+    const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(out,{type:"audio/mpeg"})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove()},5000);
+    st.textContent=`保存しました: ${name}`;
+  }catch(e){ console.error(e); st.textContent="保存できませんでした: "+e.message }
+  $("exportbtn").disabled=false;
+}
+$("exportbtn").addEventListener("click",exportMp3);
 (()=>{try{const v=localStorage.getItem("mixer-usegpu"); if(v!==null) $("usegpu").checked=v==="1"}catch(e){} $("usegpu").addEventListener("change",e=>{try{localStorage.setItem("mixer-usegpu",e.target.checked?"1":"0")}catch(_){}})})();
 const drop=$("drop");
 drop.addEventListener("click",()=>$("files").click());

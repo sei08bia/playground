@@ -1,0 +1,1122 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="coi-serviceworker.js"></script><script>window.STEM_SITE=true</script><script src="vendor/lame.min.js"></script><style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>
+<title>パート別ミキサー</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one console column — transport on top, one channel strip per instrument, presets below */
+:root{
+  --bg:#eef0f3; --panel:#ffffff; --fg:#1d2430; --muted:#667085; --line:#d7dce3; --accent:#2f6bd8; --accent-fg:#fff;
+  --track:#dfe3ea; --mute:#c2412d; --solo:#c48a00;
+  --c-vocals:#d6457a; --c-drums:#d97a1c; --c-bass:#3a8f5c; --c-guitar:#8a5cd6; --c-piano:#2f8fb8; --c-other:#7c8798; --c-chorus:#c25fb0;
+  --font:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#14171c; --panel:#1d2128; --fg:#e7eaf0; --muted:#98a2b3; --line:#2e343d; --accent:#6c9cff; --accent-fg:#0d1320;
+  --track:#2c323b; --mute:#ef6a55; --solo:#f0b429;
+  --c-vocals:#f06b9b; --c-drums:#f39a45; --c-bass:#5cc285; --c-guitar:#a985f0; --c-piano:#5cb8e0; --c-other:#a3adbd; --c-chorus:#e58ad2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#14171c; --panel:#1d2128; --fg:#e7eaf0; --muted:#98a2b3; --line:#2e343d; --accent:#6c9cff; --accent-fg:#0d1320;
+  --track:#2c323b; --mute:#ef6a55; --solo:#f0b429;
+  --c-vocals:#f06b9b; --c-drums:#f39a45; --c-bass:#5cc285; --c-guitar:#a985f0; --c-piano:#5cb8e0; --c-other:#a3adbd; --c-chorus:#e58ad2; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.6}
+.wrap{max-width:720px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1{font-size:22px;margin:0;text-wrap:balance}
+.sub{color:var(--muted);margin:0;font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+label.lab{font-size:12px;color:var(--muted);letter-spacing:.04em}
+select,button{font:inherit;color:inherit}
+select{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.transport{display:flex;align-items:center;gap:12px}
+.play{width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-fg);font-size:20px;cursor:pointer;flex:none}
+.play:disabled{opacity:.4;cursor:default}
+.seek{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.time{font-family:var(--mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;display:flex;justify-content:space-between}
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.status{font-size:13px;color:var(--muted);min-height:1.2em}
+.strip{display:grid;grid-template-columns:7.5em 1fr 3.2em auto;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.strip:first-child{border-top:0}
+.name{display:flex;align-items:center;gap:8px;font-weight:700;min-width:0}
+.chip{width:10px;height:10px;border-radius:3px;flex:none}
+.name small{display:block;font-weight:400;font-size:11px;color:var(--muted);font-family:var(--mono)}
+.vol{font-family:var(--mono);font-size:12px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.ms{display:flex;gap:6px}
+.ms button{width:34px;height:30px;border-radius:6px;border:1px solid var(--line);background:transparent;font-family:var(--mono);font-size:12px;cursor:pointer}
+.ms button.m.on{background:var(--mute);border-color:var(--mute);color:#fff}
+.ms button.s.on{background:var(--solo);border-color:var(--solo);color:#1d1600}
+.strip.silent .name,.strip.silent input{opacity:.35}
+.meter{grid-column:2/3;height:3px;border-radius:2px;background:var(--track);overflow:hidden;margin-top:-6px}
+.meter i{display:block;height:100%;width:0;transition:width .08s linear}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+.presets button{padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:14px}
+.presets button:hover,.ms button:hover{border-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--muted);font-size:13px;cursor:pointer}
+.drop.over{border-color:var(--accent);color:var(--fg)}
+.drop{padding:22px 14px;font-size:14px}.drop b{color:var(--fg)}
+.drop.busy{opacity:.4;pointer-events:none}
+.job{display:flex;flex-direction:column;gap:6px}
+.jobhead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;min-width:0}
+.jobhead span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.cancel,.del{padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:13px;flex:none}
+.songrow{display:flex;gap:8px}.songrow select{flex:1;min-width:0}
+.note{font-size:12px;color:var(--muted);margin:0}
+.tabhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tabinfo{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.tabbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:14px}
+.btn:hover{border-color:var(--accent)}.btn:disabled{opacity:.35;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:700}
+.btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.danger{color:var(--mute)}
+.follow{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+#tabview{display:flex;flex-direction:column;gap:6px;max-height:max(70vh,600px);overflow-y:auto;overflow-x:hidden}
+.trow{position:relative;flex:none;cursor:pointer;touch-action:manipulation;overflow:hidden}
+.trow .cur{position:absolute;top:6px;height:190px;width:2px;background:var(--accent);opacity:.8;pointer-events:none}
+#tabview .vn.now path{fill:var(--c-bass);stroke:var(--c-bass)}#tabview .vn.now text{fill:var(--c-bass)}
+#tabview .vn.sel path{fill:var(--accent);stroke:var(--accent)}#tabview .vn.sel text{fill:var(--accent)}
+#tabview .sl{stroke:var(--line);stroke-width:1}
+#tabview .bl{stroke:var(--muted);stroke-width:1}
+#tabview .bt{stroke:var(--line);stroke-width:1}
+#tabview .lbl{fill:var(--muted);font-family:var(--mono);font-size:11px}
+#tabview .bn{fill:var(--muted);font-family:var(--mono);font-size:10px}
+#tabview .nb{fill:var(--panel)}
+#tabview .nt{fill:var(--fg);font-family:var(--mono);font-size:12px;font-weight:500}
+#tabview .sus{stroke:var(--c-bass);stroke-width:3;opacity:.35;stroke-linecap:round}
+#tabview .n.now .nb{fill:var(--c-bass)}#tabview .n.now .nt{fill:#fff}
+#tabview .n.sel .nb{fill:var(--accent)}#tabview .n.sel .nt{fill:var(--accent-fg)}
+#tabview .loopbg{fill:var(--accent);opacity:.12}
+#tabview .vf-tabnote rect{fill:var(--panel)!important;stroke:none!important}
+#tabview .cur{stroke:var(--accent);stroke-width:2}
+#tabtext{width:100%;min-height:10em;font-family:var(--mono);font-size:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;box-sizing:border-box}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.15);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.sheetin{max-width:720px;margin:0 auto;padding-block:12px;display:flex;flex-direction:column;gap:10px}
+.sheethead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.shrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.shlab{font-size:12px;color:var(--muted);width:3em}
+.seg{display:flex;gap:6px}
+.loopchip{font-size:12px}
+.master{display:grid;grid-template-columns:auto 1fr 3.2em;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.tapbox{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--accent);border-radius:10px}
+.tapbtn{width:100%;padding:22px 12px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-fg);font:inherit;font-weight:700;font-size:17px;cursor:pointer;touch-action:manipulation;user-select:none}
+.tapbtn small{font-weight:400;font-size:12px;opacity:.85}
+.tapbtn.hit{filter:brightness(1.25)}
+.tapinfo{font-family:var(--mono);font-size:13px;color:var(--fg);flex:1;min-width:12em}
+.how{font-size:13px;color:var(--muted);margin:0;padding-left:1.2em}
+@media (max-width:480px){.strip{grid-template-columns:6.2em 1fr auto}.vol{display:none}}
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>パート別ミキサー</h1>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 20</p>
+    <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
+  </div>
+
+  <div class="panel">
+    <label class="lab">曲を入れる</label>
+    <div class="drop" id="drop" tabindex="0" role="button"><b>ここに曲のファイルをドラッグ</b><br>またはタップして選ぶ（mp3・m4a・wav など）</div>
+    <input type="file" id="files" accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg" hidden>
+    <div class="job" id="job" hidden>
+      <div class="jobhead"><span id="jobtitle"></span><button class="cancel" id="cancel">やめる</button></div>
+      <div class="bar"><i id="jobbar"></i></div>
+      <div class="status" id="jobstatus"></div>
+    </div>
+    <label class="follow"><input type="checkbox" id="usegpu" checked> GPU を使う（使えるパソコンなら速くなります。最初に CPU と答え合わせして、合わないときは自動で使いません）</label>
+    <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
+  </div>
+
+  <div class="panel">
+    <label class="lab" for="song">曲をえらぶ</label>
+    <div class="songrow"><select id="song"></select><button class="del" id="del" hidden>削除</button></div>
+    <button class="btn" id="chorusbtn" hidden>コーラスを分ける（ボーカルをメインとコーラスに）</button>
+    <div class="transport">
+      <button class="play" id="play" aria-label="再生" disabled>▶</button>
+      <div class="seek">
+        <input type="range" id="pos" min="0" max="1000" value="0" aria-label="再生位置">
+        <div class="time"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+      </div>
+    </div>
+    <div class="master"><label for="mastervol">全体の音量</label><input type="range" id="mastervol" min="0" max="150" value="100"><span class="vol" id="mastert">100%</span></div>
+    <div class="status" id="status"></div>
+    <button class="btn loopchip" id="loopoff" hidden>くり返しをやめる</button>
+  </div>
+
+  <div class="panel">
+    <label class="lab">すぐ使える設定</label>
+    <div class="presets">
+      <button data-p="all">ぜんぶ</button>
+      <button data-p="karaoke">ボーカルなし（カラオケ）</button>
+      <button data-p="vocalonly">ボーカルだけ</button>
+      <button data-p="bassonly">ベースだけ</button>
+      <button data-p="drumsonly">ドラムだけ</button>
+      <button data-p="nodrums">ドラムなし</button>
+      <button data-p="chorusonly" class="needchorus" hidden>コーラスだけ</button>
+      <button data-p="nochorus" class="needchorus" hidden>コーラスなし</button>
+    </div>
+  </div>
+
+  <div class="panel" id="strips"></div>
+
+  <div class="panel" id="exportpanel" hidden>
+    <label class="lab" for="exportwhat">mp3 で保存</label>
+    <div class="songrow"><select id="exportwhat"></select><button class="btn primary" id="exportbtn">ダウンロード</button></div>
+    <div class="status" id="exportstatus"></div>
+  </div>
+
+  <div class="panel" id="tabpanel">
+    <div class="tabhead"><label class="lab">ベース TAB</label><span class="tabinfo" id="tabinfo"></span></div>
+    <div class="tabbtns">
+      <button class="btn primary" id="tabmake">TAB を作る</button>
+      <span class="seg" id="tabmode" hidden><button class="btn on" id="mode-play">タップで再生</button><button class="btn" id="mode-edit">タップで直す</button></span>
+      <button class="btn" id="tabstrings" hidden>5弦にする</button>
+      <button class="btn" id="tabfinger" hidden>押さえ方を整え直す</button>
+      <button class="btn" id="tabcopy" hidden>テキストでコピー</button>
+      <button class="btn" id="tabredo" hidden>作りなおす</button>
+      <label class="follow" id="tabfollowlab" hidden><input type="checkbox" id="tabfollow" checked> 再生位置についていく</label>
+    </div>
+    <div class="tabbtns" id="gridbtns" hidden>
+      <span class="shlab" style="width:auto">拍の位置</span>
+      <button class="btn primary" id="g-tap">タップで合わせる</button><button class="btn" id="g-auto">自動で合わせ直す</button><button class="btn" id="g-early">← 16分早く</button><button class="btn" id="g-late">16分遅く →</button>
+      <button class="btn" id="g-x2">テンポ×2</button><button class="btn" id="g-half">テンポ÷2</button>
+      <button class="btn" id="tabshift">小節線を1拍ずらす</button><button class="btn" id="g-meter">拍子を検出し直す</button>
+      <label class="follow"><input type="checkbox" id="tabclick"> クリック音</label>
+    </div>
+    <div class="tapbox" id="tapbox" hidden>
+      <button class="tapbtn" id="tapbtn">ここを拍に合わせてタップ<br><small>スペースキーでもOK・1拍目から始めると小節線も合います</small></button>
+      <div class="tabbtns"><span class="tapinfo" id="tapinfo">曲を流しながら、8回以上たたいてください</span>
+        <button class="btn primary" id="tapok" disabled>決定</button><button class="btn" id="tapreset">たたき直す</button><button class="btn" id="tapcancel">やめる</button></div>
+    </div>
+    <div class="status" id="tabstatus">分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。</div>
+    <div id="tabview"></div>
+    <textarea id="tabtext" readonly hidden></textarea>
+    <p class="note" id="tabnote" hidden>自動で作った下書きです。音符や TAB の数字をタップすると、弦・フレットの変更、削除、その音の確認、小節のくり返しができます。休符をタップすると、そこに音を足せます（TAB の線の上の休符の位置をタップすると、その弦に足せます）。直した内容はこの端末に保存されます。</p>
+  </div>
+
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheetin">
+      <div class="sheethead"><b id="sh-title"></b><button class="btn" id="sh-close">閉じる</button></div>
+      <div class="shrow"><span class="shlab">弦</span><span class="seg" id="sh-strings"></span></div>
+      <div class="shrow"><span class="shlab">音</span>
+        <button class="btn" id="sh-down">− 半音</button><button class="btn" id="sh-up">＋ 半音</button>
+        <button class="btn" id="sh-o-down">1オクターブ下</button><button class="btn" id="sh-o-up">1オクターブ上</button></div>
+      <div class="shrow"><span class="shlab">長さ</span><button class="btn" id="sh-short">短く</button><button class="btn" id="sh-long">長く</button></div>
+      <div class="shrow">
+        <button class="btn" id="sh-hear">TAB の音を鳴らす</button>
+        <button class="btn" id="sh-play">ここから再生</button>
+        <button class="btn" id="sh-loop">この小節をくり返す</button>
+        <button class="btn danger" id="sh-del">削除</button></div>
+    </div>
+  </div>
+
+</div>
+
+<script src="vendor/vexflow.js"></script>
+<script>
+const PARTS=[
+  {k:"vocals",ja:"ボーカル"},{k:"drums",ja:"ドラム"},{k:"bass",ja:"ベース"},
+  {k:"guitar",ja:"ギター"},{k:"piano",ja:"ピアノ"},{k:"other",ja:"その他"},{k:"chorus",ja:"コーラス"}];
+const PRESETS={
+  all:{}, karaoke:{vocals:0}, vocalonly:{only:"vocals"}, bassonly:{only:"bass"}, drumsonly:{only:"drums"}, nodrums:{drums:0}, chorusonly:{only:"chorus"}, nochorus:{chorus:0}};
+const $=id=>document.getElementById(id);
+let ctx=null, buffers={}, nodes={}, state={}, duration=0, startedAt=0, offset=0, playing=false, seeking=false, loadToken=0;
+PARTS.forEach(p=>state[p.k]={vol:100,mute:false,solo:false});
+
+function fmt(s){s=Math.max(0,s|0);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+
+// strips
+const stripsEl=$("strips");
+PARTS.forEach(p=>{
+  const row=document.createElement("div");row.className="strip";row.id="row-"+p.k;
+  row.innerHTML=`<div class="name"><span class="chip" style="background:var(--c-${p.k})"></span><span>${p.ja}<small>${p.k}</small></span></div>
+  <input type="range" id="v-${p.k}" min="0" max="150" value="100" aria-label="${p.ja}の音量">
+  <span class="vol" id="t-${p.k}">100%</span>
+  <span class="ms"><button class="m" id="m-${p.k}" title="消す">M</button><button class="s" id="s-${p.k}" title="これだけ聞く">S</button></span>
+  <div class="meter"><i id="lv-${p.k}" style="background:var(--c-${p.k})"></i></div>`;
+  stripsEl.appendChild(row);
+  $("v-"+p.k).addEventListener("input",e=>{state[p.k].vol=+e.target.value;apply()});
+  $("m-"+p.k).addEventListener("click",()=>{state[p.k].mute=!state[p.k].mute;apply()});
+  $("s-"+p.k).addEventListener("click",()=>{state[p.k].solo=!state[p.k].solo;apply()});
+});
+
+function gainFor(k){
+  const anySolo=PARTS.some(p=>state[p.k].solo);
+  const s=state[k]; if(s.mute||(anySolo&&!s.solo)) return 0; return s.vol/100;
+}
+function apply(){
+  const hasCh=!!buffers.chorus; document.querySelectorAll(".needchorus").forEach(b=>b.hidden=!hasCh);
+  const vl=document.querySelector("#row-vocals .name span:last-child"); if(vl) vl.firstChild.textContent=hasCh?"メインボーカル":"ボーカル";
+  if($("chorusbtn")) $("chorusbtn").hidden=!buffers.vocals||hasCh;
+  PARTS.forEach(p=>{
+    const k=p.k,s=state[k],g=gainFor(k);
+    $("v-"+k).value=s.vol; $("t-"+k).textContent=s.vol+"%";
+    $("m-"+k).classList.toggle("on",s.mute); $("s-"+k).classList.toggle("on",s.solo);
+    $("row-"+k).classList.toggle("silent",g===0||!buffers[k]);
+    if(k==="chorus") $("row-"+k).hidden=!buffers.chorus;
+    if(nodes[k]) nodes[k].gain.gain.setTargetAtTime(g,ctx.currentTime,0.015);
+  });
+}
+document.querySelectorAll(".presets button").forEach(b=>b.addEventListener("click",()=>{
+  const p=PRESETS[b.dataset.p];
+  PARTS.forEach(x=>{state[x.k]={vol:p.only?(x.k===p.only?100:0):(p[x.k]??100),mute:false,solo:false}});
+  apply();
+}));
+
+// playback
+function stopSources(){Object.values(nodes).forEach(n=>{try{n.src.stop()}catch(e){}});nodes={}}
+function now(){return playing?Math.min(duration,offset+ctx.currentTime-startedAt):offset}
+function startAt(pos){
+  stopSources(); const c=ensureCtx();
+  PARTS.forEach(p=>{const b=buffers[p.k]; if(!b) return;
+    const src=c.createBufferSource(); src.buffer=b;
+    const gain=c.createGain(); gain.gain.value=gainFor(p.k);
+    const an=c.createAnalyser(); an.fftSize=512;
+    src.connect(gain).connect(an).connect(masterNode());
+    nodes[p.k]={src,gain,an};
+  });
+  const when=c.currentTime+0.05;
+  Object.values(nodes).forEach(n=>n.src.start(when,pos));
+  startedAt=when; offset=pos; playing=true; $("play").textContent="❚❚"; $("play").setAttribute("aria-label","一時停止");
+}
+function pause(){offset=now();playing=false;stopSources();$("play").textContent="▶";$("play").setAttribute("aria-label","再生")}
+$("play").addEventListener("click",async()=>{ensureCtx(); if(ctx.state==="suspended") await ctx.resume();
+  if(playing) pause(); else startAt(offset>=duration-0.05?0:offset)});
+// space key: play / pause (except while tapping the beat or typing)
+document.addEventListener("keydown",e=>{
+  if(e.code!=="Space"&&e.key!==" ") return;
+  if(typeof taps!=="undefined"&&taps) return;
+  const t=e.target, tag=t&&t.tagName; if(tag==="TEXTAREA"||tag==="SELECT"||(tag==="INPUT"&&!["range","checkbox"].includes(t.type))||(t&&t.isContentEditable)) return;
+  e.preventDefault(); if(e.repeat) return;
+  if(t&&t.blur&&t!==document.body) t.blur();
+  if(!$("play").disabled) $("play").click();
+});
+$("pos").addEventListener("input",e=>{seeking=true;$("cur").textContent=fmt(e.target.value/1000*duration)});
+$("pos").addEventListener("change",e=>{seeking=false;const p=e.target.value/1000*duration; if(playing) startAt(p); else offset=p});
+
+const lvBuf=new Uint8Array(512);
+function tick(){
+  if(typeof tabTick==="function") tabTick();
+  if(playing&&now()>=duration-0.02){pause();offset=0}
+  if(!seeking){const t=now();$("cur").textContent=fmt(t);$("pos").value=duration?t/duration*1000:0}
+  PARTS.forEach(p=>{const n=nodes[p.k],el=$("lv-"+p.k); if(!n||!playing){el.style.width="0";return}
+    n.an.getByteTimeDomainData(lvBuf); let m=0; for(const v of lvBuf) m=Math.max(m,Math.abs(v-128));
+    el.style.width=Math.min(100,m/128*160)+"%"});
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// master volume
+let master=null;
+function masterNode(){const c=ensureCtx(); if(!master){master=c.createGain(); master.gain.value=+$("mastervol").value/100; master.connect(c.destination)} return master}
+(()=>{let v=100; try{const x=localStorage.getItem("mixer-master"); if(x!==null) v=+x}catch(e){} $("mastervol").value=v; $("mastert").textContent=v+"%"})();
+$("mastervol").addEventListener("input",e=>{const v=+e.target.value; $("mastert").textContent=v+"%"; if(master) master.gain.setTargetAtTime(v/100,ctx.currentTime,0.015); try{localStorage.setItem("mixer-master",v)}catch(_){}});
+// loading
+const SR=44100;
+function ensureCtx(){if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:SR})}catch(e){ctx=new (window.AudioContext||window.webkitAudioContext)()}}return ctx}
+async function decode(ab){const c=ensureCtx();return await new Promise((res,rej)=>c.decodeAudioData(ab,res,rej))}
+function setBuffers(b,label){
+  if(playing) pause(); stopSources(); buffers=b; offset=0;
+  duration=Math.max(0,...Object.values(b).map(x=>x.duration));
+  $("status").textContent=label; $("dur").textContent=fmt(duration); $("cur").textContent="0:00";
+  $("play").disabled=!Object.keys(b).length; apply();
+  if(typeof tabOnSong==="function") tabOnSong();
+  refreshExport();
+}
+// ---- songs: sample (files) + saved (IndexedDB)
+let songs=[];
+const DB="mixer-songs";
+let dbConn=null;
+function idb(){if(dbConn) return Promise.resolve(dbConn);return new Promise((res,rej)=>{let r;try{r=indexedDB.open(DB,2)}catch(e){return rej(e)}
+  const to=setTimeout(()=>rej(new Error("保存先を開けません（このページを開いている別のタブを閉じてください）")),4000);
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("songs"))d.createObjectStore("songs",{keyPath:"id"});if(!d.objectStoreNames.contains("tabs"))d.createObjectStore("tabs",{keyPath:"id"})};
+  r.onblocked=()=>{};
+  r.onsuccess=()=>{clearTimeout(to);dbConn=r.result;dbConn.onversionchange=()=>{dbConn.close();dbConn=null};res(dbConn)};
+  r.onerror=()=>{clearTimeout(to);rej(r.error)}})}
+async function dbAll(){try{const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction("songs").objectStore("songs").getAll();q.onsuccess=()=>res(q.result.map(x=>({id:x.id,title:x.title,date:x.date,saved:true})));q.onerror=()=>rej(q.error)})}catch(e){return []}}
+async function dbGet(id){const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction("songs").objectStore("songs").get(id);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+async function dbPut(rec){const d=await idb();return await new Promise((res,rej)=>{const t=d.transaction("songs","readwrite");t.objectStore("songs").put(rec);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+async function dbDel(id){const d=await idb();return await new Promise((res,rej)=>{const t=d.transaction("songs","readwrite");t.objectStore("songs").delete(id);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+async function refreshList(selectId){
+  let sample=[]; try{sample=await fetch("songs.json").then(r=>r.json())}catch(e){}
+  const saved=(await dbAll()).sort((a,b)=>b.date-a.date);
+  songs=[...saved,...sample];
+  $("song").innerHTML=songs.map((s,i)=>`<option value="${i}">${s.title.replace(/</g,"&lt;")}</option>`).join("");
+  const i=Math.max(0,songs.findIndex(s=>s.id===selectId)); $("song").value=i; $("del").hidden=!songs[i]?.saved;
+  return i;
+}
+let curSongId=null;
+async function loadSong(i){const s=songs[i]; if(!s) return; curSongId=s.id; $("del").hidden=!s.saved;
+  $("status").textContent=s.title+" を読みこみ中…"; const b={};
+  if(s.saved){ const rec=await dbGet(s.id); const c=ensureCtx();
+    for(const p of PARTS){const a=rec.stems[p.k]; if(!a) continue; const n=a.length/2, buf=c.createBuffer(2,n,rec.sr);
+      for(let ch=0;ch<2;ch++){const d=buf.getChannelData(ch),src=a.subarray(ch*n,(ch+1)*n); for(let j=0;j<n;j++) d[j]=src[j]/32767}
+      b[p.k]=buf}
+  } else {
+    await Promise.all(PARTS.map(async p=>{try{b[p.k]=await decode(await fetch(`${s.dir}/${p.k}.mp3`).then(r=>{if(!r.ok) throw r.status;return r.arrayBuffer()}))}catch(e){}}));
+  }
+  setBuffers(b,s.title);
+}
+$("song").addEventListener("change",e=>loadSong(+e.target.value));
+$("del").addEventListener("click",async()=>{const s=songs[+$("song").value]; if(!s?.saved) return;
+  if($("del").dataset.armed!=="1"){$("del").dataset.armed="1";$("del").textContent="本当に削除";setTimeout(()=>{$("del").dataset.armed="";$("del").textContent="削除"},3000);return}
+  $("del").dataset.armed="";$("del").textContent="削除"; await dbDel(s.id); loadSong(await refreshList())});
+
+// ---- separation (Demucs 6 parts, runs in Web Workers)
+const SEG=343980, STRIDE=Math.floor(SEG*0.9);
+let modelBytes=null, cancelFlag=false, workers=[];
+async function getModel(onp){
+  if(modelBytes) return modelBytes;
+  const parts=[]; let got=0, total=59981993;
+  for(let i=0;i<5;i++){const r=await fetch(`model/part${i}.wasm`); if(!r.ok) throw new Error("AIのデータを読みこめませんでした");
+    const rd=r.body.getReader(), chunks=[]; for(;;){const {done,value}=await rd.read(); if(done) break; chunks.push(value); got+=value.length; onp(got/total)}
+    parts.push(...chunks)}
+  const all=new Uint8Array(got); let o=0; for(const c of parts){all.set(c,o);o+=c.length}
+  return modelBytes=all;
+}
+function job(title,status,frac){$("job").hidden=false;$("jobtitle").textContent=title;$("jobstatus").textContent=status;$("jobbar").style.width=(frac*100).toFixed(1)+"%"}
+function endJob(){$("drop").classList.remove("busy"); workers.forEach(w=>w.terminate()); workers=[]}
+$("cancel").addEventListener("click",()=>{cancelFlag=true; endJob(); $("job").hidden=true});
+async function separateFile(file){
+  cancelFlag=false; $("drop").classList.add("busy");
+  const title=file.name.replace(/\.[^.]+$/,"");
+  try{
+    job(title,"曲を読みこみ中…",0);
+    const ab=await decode(await file.arrayBuffer());
+    let L0=ab.getChannelData(0), R0=ab.numberOfChannels>1?ab.getChannelData(1):L0;
+    if(ab.sampleRate!==SR){ // resample
+      const oc=new OfflineAudioContext(2,Math.ceil(ab.duration*SR),SR), s=oc.createBufferSource(); s.buffer=ab; s.connect(oc.destination); s.start();
+      const rb=await oc.startRendering(); L0=rb.getChannelData(0); R0=rb.getChannelData(1)}
+    const len=L0.length;
+    let mean=0; for(let i=0;i<len;i++) mean+=(L0[i]+R0[i])/2; mean/=len;
+    let v=0; for(let i=0;i<len;i++){const d=(L0[i]+R0[i])/2-mean; v+=d*d} const std=Math.sqrt(v/(len-1))+1e-8;
+    const model=await getModel(f=>job(title,`AIを準備中…（初回だけ約70MBを読みこみます） ${Math.round(f*100)}%`,0));
+    if(cancelFlag) return;
+    const offsets=[]; for(let o=0;o<len;o+=STRIDE) offsets.push(o);
+    const w=new Float32Array(SEG); for(let i=0;i<SEG;i++) w[i]=i<SEG/2?(i+1):(SEG-i); const wm=Math.max(...w.subarray(SEG/2-2,SEG/2+2)); for(let i=0;i<SEG;i++) w[i]/=wm;
+    const sumw=new Float32Array(len); for(const o of offsets){const n=Math.min(SEG,len-o); for(let i=0;i<n;i++) sumw[o+i]+=w[i]}
+    const ORDER=["drums","bass","other","vocals","guitar","piano"];
+    const c=ensureCtx(), out={}; ORDER.forEach(k=>out[k]=c.createBuffer(2,len,SR));
+    const nW=Math.max(1,Math.min(4,Math.floor((navigator.hardwareConcurrency||2)/2),navigator.deviceMemory&&navigator.deviceMemory<=4?1:4));
+    job(title,"AIを起動中…",0);
+    const t0=performance.now();
+    await runPool({file:"worker.js", model, cpuN:nW, count:offsets.length,
+      makeMix:id=>{const o=offsets[id], n=Math.min(SEG,len-o), mix=new Float32Array(2*SEG); for(let i=0;i<n;i++){mix[i]=(L0[o+i]-mean)/std; mix[SEG+i]=(R0[o+i]-mean)/std} return mix},
+      onResult:(id,r)=>{const o=offsets[id], n=Math.min(SEG,len-o); ORDER.forEach((k,si)=>{for(let ch=0;ch<2;ch++){const dst=out[k].getChannelData(ch), src=r.subarray((si*2+ch)*SEG,(si*2+ch)*SEG+n); for(let i=0;i<n;i++) dst[o+i]+=src[i]*w[i]}})},
+      progress:(done,cnt,how)=>{const el=(performance.now()-t0)/1000, rem=done?el/done*(cnt-done):0; job(title,`分けています（${how}）… ${done}/${cnt}`+(done?`　残り約${rem>90?Math.round(rem/60)+"分":Math.max(1,Math.round(rem))+"秒"}`:""),done/cnt)}});
+    if(cancelFlag) return;
+    ORDER.forEach(k=>{for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++) d[i]=d[i]/sumw[i]*std+mean}});
+    endJob(); job(title,"できました。下で音量を変えて聞けます。",1);
+    curSongId="tmp"; setBuffers(out,title);
+    // save to this device (keep 3)
+    try{
+      const stems={}; for(const k of ORDER){const a=new Int16Array(2*len); for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++){const x=Math.max(-1,Math.min(1,d[i])); a[ch*len+i]=x*32767}} stems[k]=a}
+      const id="s"+Date.now(); await dbPut({id,title,date:Date.now(),sr:SR,stems}); if(curSongId==="tmp"){curSongId=id; if(typeof tabSaveAs==="function") tabSaveAs(id)}
+      const all=(await dbAll()).sort((a,b)=>b.date-a.date); for(const x of all.slice(3)) await dbDel(x.id);
+      await refreshList(id); $("jobstatus").textContent="できました。この端末に保存したので、次からは「曲をえらぶ」からすぐ聞けます。";
+    }catch(e){$("jobstatus").textContent="できました（この端末への保存はできませんでした。ページを閉じると消えます）。"}
+  }catch(e){ console.error(e); endJob(); job(title,"分けられませんでした: "+e.message+"。ほかのファイルで試すか、パソコンで開いてみてください。",0) }
+}
+// ---- chorus split (UVR-MDX-NET KARA 2, MIT) ----
+const KCH=261120, KSTRIDE=Math.floor(KCH*0.8);
+let karaBytes=null, jsepBytes=null;
+async function fetchParts(names){const bs=[];for(const f of names){const r=await fetch(f); if(!r.ok) throw new Error("データを読みこめませんでした"); bs.push(new Uint8Array(await r.arrayBuffer()))}
+  const all=new Uint8Array(bs.reduce((a,x)=>a+x.length,0)); let o=0; for(const x of bs){all.set(x,o);o+=x.length} return all}
+function startW(file,gpu,model,extra){return new Promise((res,rej)=>{const wk=new Worker(file+(gpu?"?gpu=1":""));
+  const to=setTimeout(()=>{wk.terminate();rej(new Error("起動に時間がかかりすぎました"))},gpu?90000:120000);
+  wk.onmessage=e=>{if(e.data.type==="ready"){clearTimeout(to);res(wk)} else if(e.data.type==="error"){clearTimeout(to);wk.terminate();rej(new Error(e.data.message))}};
+  wk.onerror=e=>{clearTimeout(to);rej(new Error(e.message||"worker error"))};
+  wk.postMessage(Object.assign({type:"init",base:new URL(".",location.href).href,model:model.slice()},extra||{}))})}
+// Worker pool: CPU workers always; the GPU joins only after its result for chunk 0 matches the CPU's and is not slower.
+async function runPool(opt){
+  const cores=navigator.hardwareConcurrency||4; let cpuN=opt.cpuN, threads=1;
+  if(self.crossOriginIsolated===true){ cpuN=Math.max(1,Math.min(opt.cpuN,cores>=8?2:1)); threads=Math.max(1,Math.floor(cores/cpuN)); }
+  opt={...opt,cpuN};
+  const cpus=await Promise.all(Array.from({length:opt.cpuN},()=>startW(opt.file,false,opt.model,{threads})));
+  workers=cpus.slice(); if(cancelFlag) return;
+  let gpu=null, gstate="none";
+  if(useGpu() && navigator.gpu){ try{ if(!jsepBytes) jsepBytes=await fetchParts(["ort/jsep0.wasm","ort/jsep1.wasm"]);
+      gpu=await startW(opt.file,true,opt.model,{wasmBinary:jsepBytes.slice().buffer}); workers.push(gpu); gstate="checking"; }catch(e){ console.warn("GPU not used:",e); gpu=null } }
+  const cpuLabel=threads>1?`CPU ${opt.cpuN}×${threads}スレッド`:`CPU×${opt.cpuN}`;
+  const how=()=>gstate==="on"?`GPU＋${cpuLabel}`:gstate==="checking"?`${cpuLabel}・GPU を確認中`:cpuLabel;
+  let next=0, done=0, ref0=null, g0=null, tc=0, tg=0; const retry=[], idle=[];
+  const dropGpu=why=>{ if(!gpu) return; console.warn("GPU off:",why); gstate="off"; try{gpu.terminate()}catch(e){} workers=workers.filter(x=>x!==gpu); gpu=null; };
+  await new Promise((resolve,reject)=>{
+    let feed;
+    const check=()=>{ if(gstate!=="checking"||!ref0||!g0) return; let se=0,sx=0; for(let i=0;i<ref0.length;i+=5){const d=ref0[i]-g0[i]; se+=d*d; sx+=ref0[i]*ref0[i]}
+      const snr=10*Math.log10((sx||1e-30)/(se||1e-30)); g0=null; ref0=null; console.log("GPU check:",snr.toFixed(1),"dB, gpu",Math.round(tg),"ms, cpu",Math.round(tc),"ms");
+      if(!(snr>30)) return dropGpu("result mismatch "+snr.toFixed(1)+"dB"); if(tg>tc) return dropGpu("slower than CPU");
+      gstate="on"; feed(gpu); };
+    feed=wk=>{ if(cancelFlag) return resolve(); const id=retry.length?retry.shift():(next<opt.count?next++:-1); if(id<0){ if(wk!==gpu) idle.push(wk); return; }
+      const mix=opt.makeMix(id), t0=performance.now();
+      wk.onmessage=e=>{const d=e.data;
+        if(d.type==="error"){ if(wk===gpu){ retry.push(id); dropGpu(d.message); if(idle.length) feed(idle.pop()); return; } return reject(new Error(d.message)); }
+        if(id===0 && gstate==="checking" && wk!==gpu){ ref0=d.out.slice(); tc=performance.now()-t0; check(); }
+        opt.onResult(id,d.out); done++; opt.progress(done,opt.count,how()); if(done===opt.count) return resolve(); feed(wk); };
+      wk.postMessage({type:"run",id,mix},[mix.buffer]); };
+    opt.progress(0,opt.count,how());
+    if(gpu){ const pm=opt.makeMix(0), t0=performance.now(); gpu.onmessage=e=>{const d=e.data; if(d.type==="error") return dropGpu(d.message); tg=performance.now()-t0; g0=d.out; check(); }; gpu.postMessage({type:"run",id:-1,mix:pm},[pm.buffer]); }
+    cpus.forEach(feed);
+  });
+}
+function useGpu(){ return $("usegpu") ? $("usegpu").checked : true }
+async function splitChorus(){
+  const v=buffers.vocals; if(!v||buffers.chorus) return;
+  cancelFlag=false; $("chorusbtn").disabled=true; $("drop").classList.add("busy");
+  const title=($("status").textContent||"").replace(/（.*$/,"")||"この曲";
+  try{
+    job(title,"コーラス用の AI を準備中…（初回だけ約50MBを読みこみます）",0);
+    if(!karaBytes) karaBytes=await fetchParts([0,1,2,3,4].map(i=>`model/kara${i}.wasm`));
+    const len=v.length, L0=v.getChannelData(0), R0=v.numberOfChannels>1?v.getChannelData(1):L0;
+    let peak=1e-9; for(let i=0;i<len;i++){peak=Math.max(peak,Math.abs(L0[i]),Math.abs(R0[i]))}
+    const offs=[]; for(let o=0;o<len;o+=KSTRIDE) offs.push(o);
+    const w=new Float32Array(KCH); for(let i=0;i<KCH;i++) w[i]=Math.min(i+1,KCH-i)/(KCH/2);
+    const sep=[new Float32Array(len),new Float32Array(len)], sumw=new Float32Array(len);
+    for(const o of offs){const n=Math.min(KCH,len-o); for(let i=0;i<n;i++) sumw[o+i]+=w[i]}
+    job(title,"AIを起動中…",0); const t0=performance.now();
+    await runPool({file:"kworker.js", model:karaBytes, cpuN:Math.max(1,Math.min(2,Math.floor((navigator.hardwareConcurrency||2)/2))), count:offs.length,
+      makeMix:id=>{const o=offs[id], n=Math.min(KCH,len-o), mix=new Float32Array(2*KCH); for(let i=0;i<n;i++){mix[i]=L0[o+i]/peak; mix[KCH+i]=R0[o+i]/peak} return mix},
+      onResult:(id,r)=>{const o=offs[id], n=Math.min(KCH,len-o); for(let c=0;c<2;c++){const src=r.subarray(c*KCH,c*KCH+n), dst=sep[c]; for(let i=0;i<n;i++) dst[o+i]+=src[i]*w[i]}},
+      progress:(done,cnt,how)=>{const el=(performance.now()-t0)/1000, rem=done?el/done*(cnt-done):0; job(title,`コーラスを分けています（${how}）… ${done}/${cnt}`+(done?`　残り約${rem>90?Math.round(rem/60)+"分":Math.max(1,Math.round(rem))+"秒"}`:""),done/cnt)}});
+    if(cancelFlag) return;
+    const c=ensureCtx(), lead=c.createBuffer(2,len,v.sampleRate), back=c.createBuffer(2,len,v.sampleRate);
+    for(let ch=0;ch<2;ch++){const s0=ch?R0:L0, bd=back.getChannelData(ch), ld=lead.getChannelData(ch), sp=sep[ch];
+      for(let i=0;i<len;i++){const b=sumw[i]>0?sp[i]/sumw[i]*peak:0; bd[i]=b; ld[i]=s0[i]-1.065*b}}
+    endJob();
+    const nb=Object.assign({},buffers,{vocals:lead,chorus:back}); const keepTab=tab; setBuffers(nb,$("status").textContent);
+    job(title,"コーラスを分けました。「コーラス」の行で音量を変えられます。",1);
+    try{ const s=songs[+$("song").value]; if(s&&s.saved&&curSongId===s.id){ const rec=await dbGet(s.id);
+        const toI16=b=>{const n=b.length,a=new Int16Array(2*n); for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch); for(let i=0;i<n;i++) a[ch*n+i]=Math.max(-1,Math.min(1,d[i]))*32767} return a};
+        rec.stems.vocals=toI16(lead); rec.stems.chorus=toI16(back); await dbPut(rec); $("jobstatus").textContent+="（この端末にも保存しました）"; } }catch(e){console.warn(e)}
+  }catch(e){ console.error(e); endJob(); job(title,"コーラスを分けられませんでした: "+e.message,0) }
+  finally{ $("chorusbtn").disabled=false; }
+}
+$("chorusbtn").addEventListener("click",splitChorus);
+// ---- mp3 export (web-site version only; downloads are blocked inside claude.ai) ----
+function refreshExport(){ if(!window.STEM_SITE) return; $("exportpanel").hidden=!Object.keys(buffers).length;
+  const opts=[["mix","今の音量で混ぜた音（聞こえているとおり）"],...PARTS.filter(p=>buffers[p.k]).map(p=>[p.k,(p.k==="vocals"&&buffers.chorus?"メインボーカル":p.ja)+"だけ"])];
+  const cur=$("exportwhat").value; $("exportwhat").innerHTML=opts.map(([v,t])=>`<option value="${v}">${t}</option>`).join(""); if(opts.some(o=>o[0]===cur)) $("exportwhat").value=cur; }
+async function exportMp3(){
+  const what=$("exportwhat").value, st=$("exportstatus"); if(!window.lamejs){ st.textContent="mp3 の部品を読みこめませんでした。"; return; }
+  $("exportbtn").disabled=true;
+  try{
+    let L,R,sr;
+    if(what==="mix"){ st.textContent="混ぜています…"; const any=Object.values(buffers)[0]; sr=any.sampleRate; const n=Math.max(...Object.values(buffers).map(b=>b.length));
+      const oc=new OfflineAudioContext(2,n,sr), mg=oc.createGain(); mg.gain.value=+$("mastervol").value/100; mg.connect(oc.destination);
+      PARTS.forEach(p=>{const b=buffers[p.k]; if(!b) return; const s0=oc.createBufferSource(), g=oc.createGain(); s0.buffer=b; g.gain.value=gainFor(p.k); s0.connect(g).connect(mg); s0.start()});
+      const rb=await oc.startRendering(); L=rb.getChannelData(0); R=rb.getChannelData(1);
+    } else { const b=buffers[what]; sr=b.sampleRate; L=b.getChannelData(0); R=b.numberOfChannels>1?b.getChannelData(1):L; }
+    const enc=new lamejs.Mp3Encoder(2,sr,192), out=[], blk=1152, li=new Int16Array(blk), ri=new Int16Array(blk);
+    for(let i=0;i<L.length;i+=blk){ const m=Math.min(blk,L.length-i);
+      for(let j=0;j<m;j++){li[j]=Math.max(-1,Math.min(1,L[i+j]))*32767; ri[j]=Math.max(-1,Math.min(1,R[i+j]))*32767}
+      const d=enc.encodeBuffer(li.subarray(0,m),ri.subarray(0,m)); if(d.length) out.push(new Uint8Array(d));
+      if((i/blk)%400===0){ st.textContent=`mp3 にしています… ${Math.round(i/L.length*100)}%`; await new Promise(r=>setTimeout(r,0)); } }
+    const end=enc.flush(); if(end.length) out.push(new Uint8Array(end));
+    const name=(($("status").textContent||"song").replace(/（.*$/,"").trim()||"song")+"_"+$("exportwhat").selectedOptions[0].textContent.replace(/（.*$/,"").replace(/[\\/:*?"<>|]/g,"")+".mp3";
+    const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(out,{type:"audio/mpeg"})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove()},5000);
+    st.textContent=`保存しました: ${name}`;
+  }catch(e){ console.error(e); st.textContent="保存できませんでした: "+e.message }
+  $("exportbtn").disabled=false;
+}
+$("exportbtn").addEventListener("click",exportMp3);
+(()=>{try{const v=localStorage.getItem("mixer-usegpu"); if(v!==null) $("usegpu").checked=v==="1"}catch(e){} $("usegpu").addEventListener("change",e=>{try{localStorage.setItem("mixer-usegpu",e.target.checked?"1":"0")}catch(_){}})})();
+const drop=$("drop");
+drop.addEventListener("click",()=>$("files").click());
+drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("files").click()}});
+$("files").addEventListener("change",e=>{if(e.target.files[0]) separateFile(e.target.files[0]); e.target.value=""});
+drop.addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("over")});
+drop.addEventListener("dragleave",()=>drop.classList.remove("over"));
+drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over");const f=e.dataTransfer.files[0]; if(f) separateFile(f)});
+refreshList().then(loadSong);
+apply();
+</script>
+<script>
+// ベース TAB の下書きを作る・表示する・直す
+// 音の高さ: YIN（分けたベースの音） / 拍: ドラムの立ち上がりから動的計画法で拍を追う / 押さえる場所: 手の移動が少ない並びを選ぶ
+const STR4 = [{ n: "G", m: 43 }, { n: "D", m: 38 }, { n: "A", m: 33 }, { n: "E", m: 28 }], STR5 = [...STR4, { n: "B", m: 23 }];
+let STR = STR4;
+function setStrings(five) { STR = five ? STR5 : STR4; $("tabstrings").textContent = five ? "4弦にする" : "5弦にする"; }
+const MAXF = 20, NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+let tab = null, sel = -1, loop = null, tabRows = [], tabLayout = null, lastRow = -1;
+const nameOf = m => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+const yieldUI = () => new Promise(r => setTimeout(r, 0));
+
+function manualMono(buf, sr) {
+  const r = buf.sampleRate / sr, n = Math.floor(buf.length / r), out = new Float32Array(n), ch = buf.numberOfChannels;
+  const d = []; for (let c = 0; c < ch; c++) d.push(buf.getChannelData(c));
+  const w = Math.max(1, Math.round(r));
+  for (let i = 0; i < n; i++) { const st = Math.floor(i * r); let s = 0, k = 0; for (let j = 0; j < w && st + j < buf.length; j++, k++) for (let c = 0; c < ch; c++) s += d[c][st + j]; out[i] = k ? s / (k * ch) : 0; }
+  return out;
+}
+async function renderMono(buf, sr) {
+  try { return await renderMonoOffline(buf, sr); } catch (e) { console.warn("offline render failed", e); return manualMono(buf, sr); }
+}
+async function renderMonoOffline(buf, sr) {
+  const oc = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * sr)), sr);
+  const s = oc.createBufferSource(); s.buffer = buf; s.connect(oc.destination); s.start();
+  return (await oc.startRendering()).getChannelData(0);
+}
+
+// ---------- pitch (YIN) ----------
+async function detectPitch(x, sr, hop, onp) {
+  const W = Math.round(sr * 0.045), tMax = Math.floor(sr / 28), tMin = Math.floor(sr / 420);
+  const n = Math.max(0, Math.floor((x.length - W - tMax) / hop));
+  const f0 = new Float32Array(n), ap = new Float32Array(n), rms = new Float32Array(n), d = new Float32Array(tMax + 1);
+  for (let t = 0; t < n; t++) {
+    const o = t * hop; let e = 0;
+    for (let j = 0; j < W; j++) e += x[o + j] * x[o + j];
+    rms[t] = Math.sqrt(e / W);
+    if (rms[t] < 1e-4) { ap[t] = 1; continue; }
+    let run = 0; d[0] = 1; let best = -1, bestV = 1e9;
+    for (let tau = 1; tau <= tMax; tau++) {
+      let s = 0; for (let j = 0; j < W; j++) { const v = x[o + j] - x[o + j + tau]; s += v * v; }
+      run += s; d[tau] = run > 0 ? s * tau / run : 1;
+    }
+    for (let tau = tMin; tau <= tMax; tau++) {
+      if (d[tau] < 0.15) { while (tau + 1 <= tMax && d[tau + 1] < d[tau]) tau++; best = tau; break; }
+      if (d[tau] < bestV) { bestV = d[tau]; best = -tau; }
+    }
+    let tau = Math.abs(best); ap[t] = d[tau];
+    if (tau > tMin && tau < tMax) { const a = d[tau - 1], b = d[tau], c = d[tau + 1], den = a - 2 * b + c; if (den > 0) tau += 0.5 * (a - c) / den; }
+    f0[t] = sr / tau;
+    if (t % 400 === 0) { onp(t / n); await yieldUI(); }
+  }
+  return { f0, ap, rms };
+}
+
+// ---------- notes ----------
+function makeNotes(p, frameSec) {
+  const n = p.f0.length; let mx = 0; for (const r of p.rms) mx = Math.max(mx, r);
+  const thr = mx * 0.04, mid = new Float32Array(n), voiced = new Uint8Array(n);
+  for (let t = 0; t < n; t++) { voiced[t] = p.rms[t] > thr && p.ap[t] < 0.3 ? 1 : 0; mid[t] = 69 + 12 * Math.log2(p.f0[t] / 440); }
+  const mr = new Float32Array(n); // median-smoothed midi
+  for (let t = 0; t < n; t++) { const w = []; for (let k = -2; k <= 2; k++) { const u = t + k; if (u >= 0 && u < n && voiced[u]) w.push(mid[u]); } w.sort((a, b) => a - b); mr[t] = w.length ? Math.round(w[w.length >> 1]) : 0; }
+  const le = Array.from(p.rms, r => Math.log(r + 1e-4)), on = new Float32Array(n);
+  for (let t = 3; t < n; t++) on[t] = le[t] - Math.min(le[t - 1], le[t - 2], le[t - 3]);
+  const isOn = t => on[t] > 0.45 && on[t] >= on[t - 1] && on[t] >= (on[t + 1] || 0) && p.rms[t] > thr * 2;
+  const notes = []; let cur = null, off = 0;
+  const close = t => { if (cur) { cur.end = t; if (cur.end - cur.start >= 4) notes.push(cur); cur = null; } };
+  for (let t = 1; t < n - 1; t++) {
+    if (!voiced[t] || !mr[t]) { if (cur && ++off >= 2) close(t - 1); continue; }
+    off = 0;
+    if (!cur) { cur = { start: t, ms: [] }; }
+    else if (mr[t] !== mr[t - 1] && mr[t] === mr[t + 1] && t - cur.start >= 3) { close(t); cur = { start: t, ms: [] }; }
+    else if (isOn(t) && t - cur.start >= 5) { close(t); cur = { start: t, ms: [] }; }
+    cur.ms.push(mr[t]);
+  }
+  close(n - 1);
+  return notes.map(nt => {
+    const ms = nt.ms.slice(0, Math.max(1, Math.ceil(nt.ms.length * 0.7))).sort((a, b) => a - b);
+    let m = ms[ms.length >> 1]; while (m < 23) m += 12; while (m > 43 + MAXF) m -= 12;
+    return { t0: nt.start * frameSec, t1: nt.end * frameSec, m };
+  });
+}
+
+// ---------- beats ----------
+function onsetEnv(x, sr, hop) {
+  const n = Math.floor((x.length - hop * 2) / hop), e = new Float32Array(n), env = new Float32Array(n);
+  for (let t = 0; t < n; t++) { let s = 0; for (let j = 0; j < hop * 2; j++) { const v = x[t * hop + j]; s += v * v; } e[t] = Math.log(s + 1e-6); }
+  for (let t = 1; t < n; t++) env[t] = Math.max(0, e[t] - e[t - 1]);
+  let m = 0, v = 0; for (const a of env) m += a; m /= n || 1; for (const a of env) v += (a - m) ** 2; const sd = Math.sqrt(v / (n || 1)) || 1;
+  for (let t = 0; t < n; t++) env[t] /= sd;
+  return env;
+}
+function trackBeats(env, fps) {
+  const n = env.length, lo = Math.floor(fps * 60 / 180), hi = Math.ceil(fps * 60 / 60);
+  let bestL = lo, bestS = -1e9; const ac = [];
+  for (let L = lo; L <= hi; L++) { let s = 0; for (let t = L; t < n; t++) s += env[t] * env[t - L]; s /= (n - L);
+    const bpm = 60 * fps / L, w = Math.exp(-0.5 * (Math.log2(bpm / 110) / 0.9) ** 2); ac[L] = s; if (s * w > bestS) { bestS = s * w; bestL = L; } }
+  let P = bestL; if (bestL > lo && bestL < hi) { const a = ac[bestL - 1], b = ac[bestL], c = ac[bestL + 1], den = a - 2 * b + c; if (den < 0) P += 0.5 * (a - c) / den; }
+  const score = new Float32Array(n), back = new Int32Array(n).fill(-1), tight = 100;
+  for (let t = 0; t < n; t++) {
+    let best = 0, bi = -1;
+    for (let q = Math.max(0, Math.round(t - 2 * P)); q <= t - Math.round(P / 2); q++) {
+      const v = score[q] - tight * Math.log((t - q) / P) ** 2; if (v > best || bi < 0) { best = v; bi = q; } }
+    score[t] = env[t] + (bi >= 0 ? best : 0); back[t] = bi;
+  }
+  let t = n - 1, bv = -1e9; for (let q = Math.max(0, Math.floor(n - P)); q < n; q++) if (score[q] > bv) { bv = score[q]; t = q; }
+  const beats = []; while (t >= 0) { beats.push((t + 1) / fps); t = back[t]; }
+  beats.reverse();
+  return { beats, period: P / fps };
+}
+function extendBeats(beats, period, dur) {
+  const b = beats.length ? beats.slice() : [0];
+  let iv = b.length > 1 ? b[1] - b[0] : period; while (b[0] > 0.01) b.unshift(b[0] - iv);
+  iv = b.length > 1 ? b[b.length - 1] - b[b.length - 2] : period; while (b[b.length - 1] < dur + iv) b.push(b[b.length - 1] + iv);
+  return b;
+}
+const slotTime = g => { const b = tab.beats, i = Math.floor(g / 4), f = (g - 4 * i) / 4; if (i >= b.length - 1) { const iv = b[b.length - 1] - b[b.length - 2]; return b[b.length - 1] + (g / 4 - (b.length - 1)) * iv; } return b[i] + f * (b[i + 1] - b[i]); };
+function timeToSlot(t) { return timeToSlotB(tab.beats, t); }
+function timeToSlotB(b, t) { let lo = 0, hi = b.length - 1; if (t <= b[0]) return 0; if (t >= b[hi]) return 4 * hi;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m] <= t) lo = m; else hi = m; } return 4 * (lo + (t - b[lo]) / (b[lo + 1] - b[lo])); }
+
+// ---------- beat grid adjust ----------
+function shiftBeats(b, frac) { // move every beat by frac of its own beat length (+ later / - earlier)
+  const out = b.map((x, i) => { const iv = i < b.length - 1 ? b[i + 1] - x : x - b[i - 1]; return x + frac * iv; });
+  const iv0 = out[1] - out[0]; while (out[0] > 0.01) out.unshift(out[0] - iv0);
+  return out;
+}
+let lastDrum = null;
+function drumAt(b) { if (!lastDrum) return 0; const { env, fps } = lastDrum; let v = 0, n = 0;
+  for (const t of b) { const f = Math.round(t * fps); if (f < 2 || f >= env.length - 2) continue; v += Math.max(env[f - 2], env[f - 1], env[f], env[f + 1], env[f + 2]); n++; }
+  return n ? v / n : 0; }
+function phaseScore(b, onsets) { let v = 0;
+  for (const t of onsets) { const f = ((timeToSlotB(b, t) % 4) + 4) % 4, d = k => Math.min(Math.abs(f - k), 4 - Math.abs(f - k));
+    v += d(0) < 0.35 ? 3 : d(2) < 0.35 ? 1.2 : (d(1) < 0.35 || d(3) < 0.35) ? 0.3 : 0; }
+  return (onsets.length ? v / onsets.length / 3 : 0) + drumAt(b); }
+function bestPhase(b, onsets) { let best = b, bv = -1; for (const fr of [0, 0.25, 0.5, 0.75]) { const nb = fr ? shiftBeats(b, fr) : b, v = phaseScore(nb, onsets); if (v > bv + 1e-9) { bv = v; best = nb; } } return best; }
+function regrid(newBeats) { // keep each note's time (and its string/fret), snap to the new grid
+  const times = tab.notes.map(n => { const t0 = n.t0 != null ? n.t0 : slotTime(n.s); return { n, t0, t1: t0 + slotTime(n.s + n.len) - slotTime(n.s) }; });
+  tab.downs = mapDowns(tab.beats, newBeats); tab.shift = 0; tab.beats = newBeats;
+  const seen = new Set(), notes = [];
+  for (const { n, t0, t1 } of times) { const s0 = Math.round(timeToSlot(t0)); if (seen.has(s0)) continue; seen.add(s0); n.s = s0; n.len = Math.max(1, Math.round(timeToSlot(t1)) - s0); notes.push(n); }
+  notes.sort((a, b) => a.s - b.s); for (let i = 0; i < notes.length - 1; i++) notes[i].len = Math.max(1, Math.min(notes[i].len, notes[i + 1].s - notes[i].s));
+  tab.notes = notes; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab();
+}
+
+// ---------- bars & meter ----------
+function lowpass(x, sr, fc) { const a = 1 - Math.exp(-2 * Math.PI * fc / sr), y = new Float32Array(x.length); let s1 = 0, s2 = 0; for (let i = 0; i < x.length; i++) { s1 += a * (x[i] - s1); s2 += a * (s1 - s2); y[i] = s2; } return y; }
+let lastKick = null;
+async function ensureDrumEnv() {
+  if (lastDrum && lastKick) return; const src = buffers.drums || buffers.bass; if (!src) return;
+  const dx = await renderMono(src, 11025); lastDrum = { env: onsetEnv(dx, 11025, 128), fps: 11025 / 128 }; lastKick = { env: onsetEnv(lowpass(lowpass(dx, 11025, 90), 11025, 90), 11025, 128), fps: 11025 / 128 };
+}
+function detectDowns(beats, notes, anchor) {
+  const K = beats.length; if (K < 4) return null; const D = new Float32Array(K);
+  if (lastKick) { const { env, fps } = lastKick, v = [];
+    for (let k = 0; k < K; k++) { const f = Math.round(beats[k] * fps); let m = 0; for (let j = -2; j <= 2; j++) { const q = f + j; if (q >= 0 && q < env.length) m = Math.max(m, env[q]); } v.push(m); }
+    const mu = v.reduce((a, b) => a + b, 0) / K, sd = Math.sqrt(v.reduce((a, b) => a + (b - mu) ** 2, 0) / K) || 1; v.forEach((x, k) => D[k] += 0.4 * (x - mu) / sd); }
+  let prevM = null;
+  for (const n of notes) { const k = n.s / 4, kr = Math.round(k); if (Math.abs(k - kr) < 0.13 && kr >= 0 && kr < K) { D[kr] += 0.6; if (prevM == null || ((n.m - prevM) % 12 + 12) % 12 !== 0) D[kr] += 2.5; } prevM = n.m; }
+  let mu = 0; for (const x of D) mu += x; mu /= K; for (let k = 0; k < K; k++) D[k] -= mu;
+  if (anchor != null && anchor >= 0 && anchor < K) D[anchor] += 8;
+  const Ns = [2, 3, 4, 5, 6, 7], prior = { 2: 3, 3: 0.8, 4: 0, 5: 2, 6: 1.5, 7: 2.5 }, CH = 2;
+  const S = Array.from({ length: K }, () => ({})), B = Array.from({ length: K }, () => ({}));
+  for (let k = 0; k < K; k++) for (const n of Ns) { const p = k - n; if (p < 0) continue; let best = -Infinity, arg = null;
+    if (p < 8) { const v = D[p] - 0.2 * p; if (v > best) { best = v; arg = "start"; } }
+    for (const m of Ns) { const sv = S[p][m]; if (sv === undefined) continue; const v = sv - (m !== n ? CH : 0); if (v > best) { best = v; arg = m; } }
+    if (best > -Infinity) { S[k][n] = best + D[k] - prior[n]; B[k][n] = arg; } }
+  let bk = -1, bn = 4, bv = -Infinity; for (let k = Math.max(0, K - 8); k < K; k++) for (const n of Ns) { const v = S[k][n]; if (v !== undefined && v > bv) { bv = v; bk = k; bn = n; } }
+  if (bk < 0) return null;
+  const downs = [bk]; let k = bk, n = bn; for (;;) { const a = B[k][n], p = k - n; downs.push(p); if (a === "start") break; k = p; n = a; }
+  downs.reverse(); if (downs[0] > 0 && beats[downs[0] - 1] > -0.05) downs.unshift(0);
+  return downs;
+}
+function getDowns() { if (tab.downs && tab.downs.length) return tab.downs.filter((k, i, a) => i > 0 || a.length < 2 || k > 0 || tab.beats[a[1] - 1] > -0.05); const sh = tab.shift || 0, d = []; if (sh) d.push(0); for (let k = sh; k < tab.beats.length; k += 4) d.push(k); return d; }
+function barList() {
+  const downs = getDowns(), out = [], lastSlot = Math.max(16, Math.ceil(timeToSlot(duration)));
+  for (let i = 0; i < downs.length; i++) { const a = downs[i], nx = downs[i + 1]; const n = nx != null ? nx - a : (out.length ? out[out.length - 1].n : 4);
+    if (a * 4 >= lastSlot || n <= 0) break; out.push({ sb: a * 4, n, len: n * 4, no: out.length + 1 }); }
+  if (!out.length) out.push({ sb: 0, n: 4, len: 16, no: 1 });
+  while (out[out.length - 1].sb + out[out.length - 1].len < lastSlot) { const l = out[out.length - 1]; out.push({ sb: l.sb + l.len, n: l.n === 1 ? 4 : l.n, len: (l.n === 1 ? 4 : l.n) * 4, no: out.length + 1 }); }
+  return out;
+}
+function barAt(bars, g) { if (g < bars[0].sb) return 0; let lo = 0, hi = bars.length - 1; while (hi > lo) { const m = (lo + hi + 1) >> 1; if (bars[m].sb <= g) lo = m; else hi = m - 1; } return lo; }
+function mapDowns(oldBeats, newBeats) { // keep bar lines at the same times
+  const out = []; for (const k of getDowns()) { const t = oldBeats[Math.min(k, oldBeats.length - 1)]; let best = 0, bd = 1e9; for (let i = 0; i < newBeats.length; i++) { const d = Math.abs(newBeats[i] - t); if (d < bd) { bd = d; best = i; } } if (!out.length || best > out[out.length - 1]) out.push(best); }
+  if (out[0] > 0) out.unshift(0); return out;
+}
+
+// ---------- fret choice ----------
+// 押さえ方: 左手の位置 p（人差し指のフレット）を状態にして、指4本で届く範囲で弾き、
+// 速いフレーズほど手の移動を高くつける動的計画法
+function assignFrets(notes) {
+  const n = notes.length; if (!n) return;
+  const SPAN = 3; // index..pinky = p..p+3
+  const states = notes.map(nt => { const out = [];
+    STR.forEach((st, i) => { const f = nt.m - st.m; if (f < 0 || f > MAXF) return;
+      if (f === 0) out.push({ i, f, p: -1 }); // open string: hand stays where it is
+      else for (let q = Math.max(1, f - SPAN); q <= f; q++) out.push({ i, f, p: q }); });
+    return out; });
+  const local = c => { let v = 0.02 * c.f + (c.f > 0 ? 0.04 * c.p : 0) + (c.f > 12 ? 0.6 + 0.3 * (c.f - 12) : 0) + (c.f > 15 ? 3 : 0);
+    if (c.f > 0) { const d = c.f - c.p; v += d === SPAN ? 0.25 : d === 2 ? 0.05 : 0; if (c.p >= 9 && d === SPAN) v += 0.4; } // pinky stretch
+    return v; };
+  let cost = [], hand = [], back = [];
+  const first = states[0];
+  cost.push(first.map(c => local(c)));
+  hand.push(first.map(c => c.f === 0 ? 1 : c.p)); back.push(first.map(() => -1));
+  for (let k = 1; k < n; k++) {
+    const cs = states[k], ps = states[k - 1], dt = Math.max(1, notes[k].s - notes[k - 1].s);
+    const speed = dt <= 1 ? 2 : dt === 2 ? 1.4 : dt <= 4 ? 1 : 0.6;
+    const cc = [], hh = [], bb = [];
+    if (!cs.length) { states[k] = ps.map(c => ({ ...c })); cost.push(cost[k - 1].slice()); hand.push(hand[k - 1].slice()); back.push(ps.map((_, j) => j)); continue; }
+    cs.forEach(c => { let best = Infinity, bj = -1, bh = 3;
+      ps.forEach((q, j) => { const ph = hand[k - 1][j]; const nh = c.f === 0 ? ph : c.p;
+        let v = cost[k - 1][j] + local(c);
+        if (nh !== ph) { const d = Math.abs(nh - ph); let sh = (0.3 + 0.35 * d + (d > 4 ? 1.2 * (d - 4) : 0)) * speed; if (q.f === 0 && ph <= 3) sh *= 0.6; v += sh; }
+        if (c.f === 0 && ph >= 4) v += (0.6 + 0.15 * (ph - 4)) * (dt <= 2 ? 1.5 : 1); // open strings feel odd once the hand is up the neck
+        const ds = Math.abs(c.i - q.i); v += ds * 0.06 + (ds >= 2 ? 0.08 * speed : 0);
+        if (c.i === q.i && c.f === q.f) v -= 0.05;
+        if (v < best) { best = v; bj = j; bh = nh; } });
+      cc.push(best); hh.push(bh); bb.push(bj); });
+    cost.push(cc); hand.push(hh); back.push(bb);
+  }
+  let j = 0; cost[n - 1].forEach((v, i) => { if (v < cost[n - 1][j]) j = i; });
+  for (let k = n - 1; k >= 0; k--) { const c = states[k][j]; if (c) { notes[k].str = c.i; notes[k].fret = c.f; } j = back[k][j]; if (j < 0 && k > 0) j = 0; }
+}
+
+// ---------- build ----------
+async function buildTab() {
+  if (!buffers.bass) { $("tabstatus").textContent = "ベースのパートがありません。先に曲を入れて分けてください。"; return; }
+  $("tabmake").disabled = true;
+  try {
+    const st = $("tabstatus"); st.textContent = "ベースの音を調べています… 0%"; let stage = "準備";
+    try {
+    const sr = 8000, hop = 96, fps = sr / hop;
+    stage = "ベースの音の変換"; const bx = await renderMono(buffers.bass, sr);
+    stage = "音の高さの検出";
+    const p = await detectPitch(bx, sr, hop, f => st.textContent = `ベースの音を調べています… ${Math.round(f * 100)}%`);
+    let raw = makeNotes(p, 1 / fps);
+    stage = "テンポと拍"; st.textContent = "テンポと拍を調べています…"; await yieldUI();
+    const src = buffers.drums || buffers.bass, dx = await renderMono(src, 11025), env = onsetEnv(dx, 11025, 128);
+    lastDrum = { env, fps: 11025 / 128 }; lastKick = { env: onsetEnv(lowpass(lowpass(dx, 11025, 90), 11025, 90), 11025, 128), fps: 11025 / 128 };
+    let { beats, period } = trackBeats(env, 11025 / 128);
+    beats = extendBeats(beats, period, duration);
+    beats = bestPhase(beats, raw.map(r => r.t0));
+    stage = "音符の整理"; tab = { beats, shift: 0, notes: [] };
+    // quantize to 16ths
+    const bySlot = new Map();
+    for (const r of raw) { const g = Math.round(timeToSlot(r.t0)), g1 = Math.max(g + 1, Math.round(timeToSlot(r.t1)));
+      const o = bySlot.get(g); if (!o || (o.len < g1 - g)) bySlot.set(g, { s: g, len: g1 - g, m: r.m, t0: r.t0 }); }
+    tab.notes = [...bySlot.values()].sort((a, b) => a.s - b.s);
+    for (let i = 0; i < tab.notes.length - 1; i++) tab.notes[i].len = Math.max(1, Math.min(tab.notes[i].len, tab.notes[i + 1].s - tab.notes[i].s));
+    const low = tab.notes.filter(n => n.m < 28).length; tab.five = low >= 3 && low >= tab.notes.length * 0.01;
+    if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; });
+    setStrings(tab.five); assignFrets(tab.notes);
+    // downbeat: where bass notes land most on bar starts
+    stage = "拍子"; tab.downs = detectDowns(tab.beats, tab.notes) || null; tab.shift = 0;
+    stage = "TAB の表示"; sel = -1; loop = null; drawTab(); saveTab();
+    } catch (e) { throw new Error(`【${stage}】で止まりました: ${e && e.message || e}`); }
+    st.textContent = `できました（${tab.notes.length}音）。おかしい所はタップして直してください。`;
+  } catch (e) { console.error(e); $("tabstatus").textContent = "TAB を作れませんでした: " + (e && e.message || e); }
+  $("tabmake").disabled = false;
+}
+
+// ---------- save ----------
+async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, five: !!tab.five, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
+  t.objectStore("tabs").put({ id: curSongId, tab: clean }); } catch (e) { console.warn("save failed", e); } }
+async function loadTab(id) { try { const d = await Promise.race([idb(), new Promise((_, j) => setTimeout(() => j(0), 3000))]); return await new Promise(res => { const q = d.transaction("tabs").objectStore("tabs").get(id); q.onsuccess = () => res(q.result && q.result.tab); q.onerror = () => res(null); }); } catch (e) { return null; } }
+function tabSaveAs(id) { curSongId = id; saveTab(); }
+async function tabOnSong() {
+  tab = null; sel = -1; loop = null; closeSheet(); $("loopoff").hidden = true;
+  const id = curSongId; drawTab(); const t = id && id !== "tmp" ? await loadTab(id) : null;
+  if (id !== curSongId) return;
+  tab = t || null; setStrings(!!(tab && tab.five)); drawTab();
+  $("tabstatus").textContent = tab ? `保存した TAB（${tab.notes.length}音）を開きました。` : "分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。";
+}
+
+// ---------- draw (五線譜 + TAB, VexFlow) ----------
+const KEYS = [ // [VexFlow key, tonic pc, flat?]
+  ["C", 0, false], ["G", 7, false], ["D", 2, false], ["A", 9, false], ["E", 4, false], ["B", 11, false],
+  ["F", 5, true], ["Bb", 10, true], ["Eb", 3, true], ["Ab", 8, true], ["Db", 1, true], ["Gb", 6, true]];
+const SHARP_N = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], FLAT_N = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+function guessKey() {
+  const h = new Array(12).fill(0); for (const n of tab.notes) h[((n.m % 12) + 12) % 12] += Math.min(8, n.len);
+  const maj = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], min = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const corr = (p, t) => { let s = 0; for (let i = 0; i < 12; i++) s += p[i] * h[(i + t) % 12]; return s; };
+  let best = 0, bv = -1;
+  for (let t = 0; t < 12; t++) { const a = corr(maj, t), b = corr(min, t); if (a > bv) { bv = a; best = t; } if (b > bv) { bv = b; best = (t + 3) % 12; } }
+  return KEYS.find(k => k[1] === best);
+}
+// key signature: alteration per letter (+1 sharp, -1 flat)
+function keyAlts(k) {
+  const order = k[2] ? ["B", "E", "A", "D", "G", "C", "F"] : ["F", "C", "G", "D", "A", "E", "B"];
+  const n = k[2] ? ["F", "Bb", "Eb", "Ab", "Db", "Gb"].indexOf(k[0]) + 1 : ["C", "G", "D", "A", "E", "B"].indexOf(k[0]);
+  const a = { C: 0, D: 0, E: 0, F: 0, G: 0, A: 0, B: 0 }; for (let i = 0; i < n; i++) a[order[i]] = k[2] ? -1 : 1; return a;
+}
+// one bar → events (notes split at beat lines and tied; rests)
+function barEvents(bs, len) {
+  const raw = [], ns = tab.notes;
+  for (let i = 0; i < ns.length; i++) { const n = ns[i], nx = ns[i + 1]; const end = Math.min(n.s + n.len, nx ? nx.s : 1e9);
+    const a = Math.max(n.s, bs), b = Math.min(end, bs + len); if (b > a) raw.push({ s: a, e: b, i, tieIn: a > n.s, tieOut: b < end }); }
+  const ev = []; let t = bs;
+  const pushRest = (a, b) => { while (a < b) { const nb = Math.min(b, (Math.floor((a - bs) / 4) + 1) * 4 + bs); let L = nb - a;
+      if (a === bs && b - a === len && DUR[len]) { ev.push({ s: a, len, rest: true, full: true }); return; }
+      if ((a - bs) % 8 === 0 && b - a >= 8 && a - bs + 8 <= len) L = 8;
+      ev.push({ s: a, len: L === 3 ? 2 : L, rest: true }); if (L === 3) ev.push({ s: a + 2, len: 1, rest: true }); a += L; } };
+  for (const r of raw) { if (r.s > t) pushRest(t, r.s);
+    let a = r.s; const pieces = [];
+    while (a < r.e) { let L; const rel = a - bs;
+      if (rel % 4 === 0) { L = r.e - a; if (rel === 0 && L >= len && DUR[len]) L = len; else if (rel % 8 === 0 && L >= 8 && rel + 8 <= len) L = 8; else L = Math.min(L, 4); }
+      else L = Math.min(r.e - a, 4 - rel % 4);
+      pieces.push({ s: a, len: L }); a += L; }
+    pieces.forEach((p, k) => ev.push({ s: p.s, len: p.len, i: r.i, tieIn: k > 0 || (k === 0 && r.tieIn), tieOut: k < pieces.length - 1 || r.tieOut }));
+    t = r.e; }
+  if (t < bs + len) pushRest(t, bs + len);
+  return ev;
+}
+const DUR = { 1: "16", 2: "8", 3: "8d", 4: "q", 6: "qd", 8: "h", 12: "hd", 16: "w" };
+function spell(m, key, alts, state) {
+  const written = m + 12, pc = ((written % 12) + 12) % 12, nm = (key[2] ? FLAT_N : SHARP_N)[pc];
+  const letter = nm[0], acc = nm.length > 1 ? (nm[1] === "#" ? 1 : -1) : 0, oct = Math.floor(written / 12) - 1;
+  const id = letter + oct, cur = id in state ? state[id] : alts[letter];
+  let mark = null; if (cur !== acc) { mark = acc === 1 ? "#" : acc === -1 ? "b" : "n"; state[id] = acc; }
+  return { key: `${letter.toLowerCase()}/${oct}`, mark };
+}
+let vfTheme = null;
+function themeColors() { const cs = getComputedStyle(document.documentElement); return { fg: cs.getPropertyValue("--fg").trim() || "#000", bg: cs.getPropertyValue("--panel").trim() || "#fff", line: cs.getPropertyValue("--muted").trim() || "#888" }; }
+const rowH = () => STR.length > 4 ? 285 : 265;
+function drawTab() {
+  const view = $("tabview"), keepTop = view.scrollTop; view.innerHTML = ""; tabRows = []; lastRow = -1;
+  const has = !!tab;
+  ["gridbtns", "tabmode", "tabstrings", "tabfinger", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
+  $("tabmake").hidden = has; $("tabtext").hidden = true;
+  if (!has) { $("tabinfo").textContent = ""; return; }
+  if (!window.Vex) { $("tabstatus").textContent = "楽譜を描く部品を読みこめませんでした。ページを開き直してください。"; return; }
+  tab.notes.forEach(n => n._els = []);
+  const ivs = []; for (let i = 1; i < tab.beats.length; i++) ivs.push(tab.beats[i] - tab.beats[i - 1]); ivs.sort((a, b) => a - b);
+  tab.key = guessKey();
+  $("tabinfo").textContent = `テンポ 約${Math.round(60 / ivs[ivs.length >> 1])}・調号 ${tab.key[0]}`;
+  const W = Math.max(320, view.clientWidth || 600), bpr = Math.max(1, Math.min(4, Math.floor(W / 330)));
+  const bars = barList(), nBars = bars.length, nRows = Math.ceil(nBars / bpr);
+  tabLayout = { W, bpr, bars, nBars, downSet: new Set(bars.map(b => b.sb / 4)) };
+  const meters = [...new Set(bars.slice(1).map(b => b.n))];
+  $("tabinfo").textContent += `・拍子 ${bars[Math.min(1, nBars - 1)].n}/4` + (meters.length > 1 ? `（途中で ${meters.filter(m => m !== bars[Math.min(1, nBars - 1)].n).map(m => m + "/4").join("・")} あり）` : "");
+  vfTheme = themeColors();
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const r = +e.target.dataset.row; if (!tabRows[r].drawn) drawRow(r); } }), { root: view, rootMargin: "600px 0px" });
+  for (let r = 0; r < nRows; r++) {
+    const div = document.createElement("div"); div.className = "trow"; div.dataset.row = r; div.style.height = rowH() + "px"; view.appendChild(div);
+    const cur = document.createElement("i"); cur.className = "cur"; cur.hidden = true; div.appendChild(cur);
+    tabRows.push({ div, cur, rs: bars[r * bpr].sb, drawn: false, xs: [] });
+    div.addEventListener("click", e => onTabClick(e, r)); io.observe(div);
+  }
+  view.scrollTop = keepTop;
+}
+function drawRow(r) {
+  const VF = Vex.Flow, row = tabRows[r], L = tabLayout, W = L.W, th = vfTheme;
+  row.drawn = true; row.div.querySelectorAll("svg").forEach(s => s.remove()); row.xs = []; row.bars = [];
+  const rend = new VF.Renderer(row.div, VF.Renderer.Backends.SVG); rend.resize(W, rowH());
+  const ctx = rend.getContext(); ctx.setFillStyle(th.fg); ctx.setStrokeStyle(th.fg);
+  if (ctx.background_attributes) ctx.background_attributes.fill = th.bg;
+  const svg = row.div.querySelector("svg"); svg.style.position = "absolute"; svg.style.left = "0"; svg.style.top = "0";
+  const alts = keyAlts(tab.key); let x = 4;
+  for (let b = 0; b < L.bpr; b++) {
+    const barNo = r * L.bpr + b; if (barNo >= L.nBars) break;
+    const bar = L.bars[barNo], bs = bar.sb, blen = bar.len, first = b === 0, w = (W - 8) / L.bpr;
+    const prevN = barNo === 0 ? null : (barNo === 1 && L.bars[0].n < bar.n && L.bars.length > 1 ? bar.n : L.bars[barNo - 1].n);
+    const showTS = barNo === 0 || prevN !== bar.n, tsN = barNo === 0 && L.bars.length > 1 && bar.n < L.bars[1].n ? L.bars[1].n : bar.n;
+    const st = new VF.Stave(x, 10, w, { fill_style: th.line }), ts = new VF.TabStave(x, 110, w, { fill_style: th.line, num_lines: STR.length });
+    if (first) { st.addClef("bass").addKeySignature(tab.key[0]); ts.addClef("tab"); }
+    if (showTS) st.addTimeSignature(`${tsN}/4`);
+    st.setMeasure(bar.no);
+    st.setContext(ctx).draw(); ts.setContext(ctx).draw();
+    if (loop && loop.s0 === bs) { const rc = document.createElementNS("http://www.w3.org/2000/svg", "rect"); Object.entries({ x, y: 4, width: w, height: 200, class: "loopbg" }).forEach(([k, v]) => rc.setAttribute(k, v)); svg.insertBefore(rc, svg.firstChild); }
+    const ev = barEvents(bs, blen), state = {}, sn = [], tn = [];
+    for (const e of ev) {
+      const d = DUR[e.len] || "16";
+      if (e.rest) { const n = new VF.StaveNote({ keys: ["d/3"], duration: d + "r", clef: "bass", align_center: !!e.full }); if (d.endsWith("d")) VF.Dot.buildAndAttach([n], { all: true });
+        n.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); sn.push(n); const g = new VF.GhostNote({ duration: d }); tn.push(g); e.sn = n; continue; }
+      const nt = tab.notes[e.i], sp = spell(nt.m, tab.key, alts, state);
+      const n = new VF.StaveNote({ keys: [sp.key], duration: d, clef: "bass", auto_stem: true });
+      if (sp.mark && !e.tieIn) n.addModifier(new VF.Accidental(sp.mark), 0);
+      const t = new VF.TabNote({ positions: [{ str: nt.str + 1, fret: e.tieIn ? `(${nt.fret})` : String(nt.fret) }], duration: d }, true);
+      t.setStemDirection(-1);
+      if (d.endsWith("d")) { VF.Dot.buildAndAttach([n], { all: true }); VF.Dot.buildAndAttach([t], { all: true }); }
+      n.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); t.setStyle({ fillStyle: th.fg, strokeStyle: th.fg });
+      sn.push(n); tn.push(t); e.sn = n; e.tn = t;
+    }
+    const v1 = new VF.Voice({ num_beats: bar.n, beat_value: 4 }).setStrict(false).addTickables(sn);
+    const v2 = new VF.Voice({ num_beats: bar.n, beat_value: 4 }).setStrict(false).addTickables(tn);
+    const sx = Math.max(st.getNoteStartX(), ts.getNoteStartX()); st.setNoteStartX(sx); ts.setNoteStartX(sx);
+    new VF.Formatter().joinVoices([v1]).joinVoices([v2]).format([v1, v2], st.getNoteEndX() - sx - 12);
+    const beams = VF.Beam.generateBeams(sn.filter(n => !n.isRest()), { groups: [new VF.Fraction(1, 4)] });
+    const tbeams = []; { let grp = [], beat = -1;
+      const flush = () => { if (grp.length > 1) { const bm = new VF.Beam(grp); tbeams.push(bm); } grp = []; };
+      ev.forEach(e => { const bt = Math.floor((e.s - bs) / 4); if (bt !== beat) { flush(); beat = bt; }
+        if (e.rest || e.len >= 4) { flush(); return; } grp.push(e.tn); }); flush(); }
+    v1.draw(ctx, st); v2.draw(ctx, ts);
+    beams.concat(tbeams).forEach(bm => { bm.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); bm.setContext(ctx).draw(); });
+    // ties
+    for (let k = 0; k < ev.length - 1; k++) { const a = ev[k], c = ev[k + 1]; if (!a.rest && !c.rest && a.i === c.i && a.tieOut) {
+      new VF.StaveTie({ first_note: a.sn, last_note: c.sn, first_indices: [0], last_indices: [0] }).setContext(ctx).draw(); } }
+    const endX = x + w;
+    for (const e of ev) { const n = e.sn, el = n.getSVGElement && n.getSVGElement();
+      const ax = n.getAbsoluteX() + 6; row.xs.push({ s: e.s, x: ax, ev: e });
+      if (!e.rest) { const tel = e.tn.getSVGElement && e.tn.getSVGElement(); const nt = tab.notes[e.i];
+        [el, tel].forEach(g => { if (g) { g.classList.add("vn"); g.dataset.i = e.i; nt._els.push(g); if (e.i === sel) g.classList.add("sel"); } }); }
+      else if (el) { el.classList.add("vr"); } }
+    row.bars.push({ x0: x, x1: endX, bs, ts, ev });
+    row.xs.push({ s: bs + blen, x: endX - 4, end: true });
+    x = endX;
+  }
+}
+function slotX(row, g) {
+  const xs = row.xs; if (!xs.length) return null;
+  for (let k = 0; k < xs.length - 1; k++) { const a = xs[k], b = xs[k + 1]; if (g >= a.s && g < b.s) return a.x + (b.x - a.x) * (g - a.s) / (b.s - a.s); }
+  return null;
+}
+let editMode = false;
+function setMode(ed) { editMode = ed; $("mode-play").classList.toggle("on", !ed); $("mode-edit").classList.toggle("on", ed); if (!ed) closeSheet();
+  $("tabnote").textContent = ed ? "直すモード: 音符や TAB の数字をタップすると、弦・フレットの変更、削除、その音の確認、小節のくり返しができます。休符をタップすると、そこに音を足せます（TAB の線の上の休符の位置をタップすると、その弦に足せます）。直した内容はこの端末に保存されます。"
+    : "再生モード: 楽譜や TAB をタップすると、その音から再生します。直したいときは「タップで直す」に切り替えてください。"; try { localStorage.setItem("mixer-tabmode", ed ? "edit" : "play"); } catch (_) { } }
+$("mode-play").onclick = () => setMode(false); $("mode-edit").onclick = () => setMode(true);
+async function playFromSlot(s) {
+  const t = Math.max(0, slotTime(s) - 0.05); if (loop && (s < loop.s0 || s >= loop.s1)) stopLoop();
+  const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(Math.min(t, Math.max(0, duration - 0.1)));
+}
+function onTabClick(e, r) {
+  const row = tabRows[r]; if (!row.drawn) return;
+  const g = e.target.closest && e.target.closest(".vn");
+  if (!editMode) {
+    if (g) { playFromSlot(tab.notes[+g.dataset.i].s); return; }
+    const rc0 = row.div.getBoundingClientRect(), px0 = e.clientX - rc0.left;
+    const bar0 = row.bars.find(b => px0 >= b.x0 && px0 < b.x1); if (!bar0 || !bar0.ev.length) return;
+    let best0 = null; for (const ev of bar0.ev) { const d = Math.abs(ev.sn.getAbsoluteX() + 6 - px0); if (!best0 || d < best0.d) best0 = { d, ev }; }
+    playFromSlot(best0.ev.s); return;
+  }
+  if (g) { openSheet(+g.dataset.i); return; }
+  const rc = row.div.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
+  const bar = row.bars.find(b => px >= b.x0 && px < b.x1); if (!bar) return;
+  let best = null; for (const ev of bar.ev) { const d = Math.abs(ev.sn.getAbsoluteX() + 6 - px); if (!best || d < best.d) best = { d, ev }; }
+  if (!best) return;
+  if (!best.ev.rest) { openSheet(best.ev.i); return; }
+  // tap on a rest → add a note there
+  let str = 3; const yTop = bar.ts.getYForLine(0), yBot = bar.ts.getYForLine(STR.length - 1);
+  const NL = STR.length - 1; let str2 = NL; if (py >= yTop - 8 && py <= yBot + 8) str2 = Math.max(0, Math.min(NL, Math.round((py - yTop) / ((yBot - yTop) / NL)))); str = str2;
+  const prev = [...tab.notes].reverse().find(n => n.s < best.ev.s);
+  let m = prev ? prev.m : STR[str].m; let f = m - STR[str].m; if (f < 0 || f > MAXF) { f = 0; m = STR[str].m; }
+  const nt = { s: best.ev.s, len: best.ev.len, str, fret: f, m, t0: slotTime(best.ev.s) };
+  tab.notes.push(nt); tab.notes.sort((a, b) => a.s - b.s); saveTab(); drawTab(); openSheet(tab.notes.indexOf(nt)); hear(nt.m);
+}
+
+// ---------- editor ----------
+function openSheet(i) { sel = i; refreshSel(); $("sheet").hidden = false; updateSheet(); }
+function closeSheet() { $("sheet").hidden = true; sel = -1; refreshSel(); }
+function refreshSel() { if (!tab) return; tab.notes.forEach((n, i) => n._els && n._els.forEach(e => e.classList.toggle("sel", i === sel))); }
+function updateSheet() {
+  const nt = tab.notes[sel]; if (!nt) return closeSheet();
+  const bb = tabLayout.bars[barAt(tabLayout.bars, nt.s)], bar = bb.no, pos = nt.s - bb.sb;
+  $("sh-title").textContent = `${bar}小節 ${Math.floor(pos / 4) + 1}拍目　${STR[nt.str].n}弦 ${nt.fret}フレット（${nameOf(nt.m)}）`;
+  const box = $("sh-strings"); box.innerHTML = "";
+  STR.forEach((s, i) => { const f = nt.m - s.m, b = document.createElement("button"); b.className = "btn" + (i === nt.str ? " on" : "");
+    b.textContent = s.n; b.disabled = f < 0 || f > 24; b.title = f >= 0 ? `${s.n}弦 ${f}フレット` : "";
+    b.onclick = () => { nt.str = i; nt.fret = f; commit(); }; box.appendChild(b); });
+  $("sh-loop").classList.toggle("on", !!loop && loop.bar === bar);
+}
+function commit() { saveTab(); const keep = sel; drawTab(); sel = keep; refreshSel(); updateSheet(); }
+function setPitch(m) { const nt = tab.notes[sel]; if (m < STR[STR.length - 1].m || m > 43 + 24) return;
+  let i = nt.str; if (m - STR[i].m < 0 || m - STR[i].m > 24) { i = STR.findIndex(s => m - s.m >= 0 && m - s.m <= MAXF); if (i < 0) i = STR.length - 1; }
+  nt.m = m; nt.str = i; nt.fret = m - STR[i].m; commit(); hear(m); }
+function hear(m) { const c = ensureCtx(); if (c.state === "suspended") c.resume(); const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+  o.type = "sawtooth"; o.frequency.value = 440 * 2 ** ((m - 69) / 12); f.type = "lowpass"; f.frequency.value = 900;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  o.connect(f).connect(g).connect(c.destination); o.start(t); o.stop(t + 1); }
+$("sh-close").onclick = closeSheet;
+$("sh-up").onclick = () => setPitch(tab.notes[sel].m + 1);
+$("sh-down").onclick = () => setPitch(tab.notes[sel].m - 1);
+$("sh-o-up").onclick = () => setPitch(tab.notes[sel].m + 12);
+$("sh-o-down").onclick = () => setPitch(tab.notes[sel].m - 12);
+$("sh-short").onclick = () => { const nt = tab.notes[sel]; nt.len = Math.max(1, nt.len - 1); commit(); };
+$("sh-long").onclick = () => { const nt = tab.notes[sel]; nt.len = nt.len + 1; commit(); };
+$("sh-hear").onclick = () => hear(tab.notes[sel].m);
+$("sh-play").onclick = async () => { const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(Math.max(0, slotTime(tab.notes[sel].s) - 0.05)); };
+$("sh-del").onclick = () => { tab.notes.splice(sel, 1); sel = -1; saveTab(); drawTab(); closeSheet(); };
+$("sh-loop").onclick = async () => {
+  const nt = tab.notes[sel], bb = tabLayout.bars[barAt(tabLayout.bars, nt.s)], bar = bb.no;
+  if (loop && loop.bar === bar) { stopLoop(); updateSheet(); return; }
+  const s0 = bb.sb; loop = { bar, s0, s1: s0 + bb.len, a: Math.max(0, slotTime(s0) - 0.03), b: slotTime(s0 + bb.len) };
+  $("loopoff").hidden = false; $("loopoff").textContent = `${bar}小節目のくり返しをやめる`;
+  const keep = sel; drawTab(); sel = keep; refreshSel(); updateSheet();
+  const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(loop.a);
+};
+function stopLoop() { loop = null; $("loopoff").hidden = true; const keep = sel; drawTab(); sel = keep; refreshSel(); }
+$("loopoff").onclick = stopLoop;
+
+// ---------- buttons ----------
+$("tabmake").onclick = () => buildTab().catch(e => $("tabstatus").textContent = "TAB を作れませんでした: " + (e && e.message || e));
+window.addEventListener("error", e => { const st = $("tabstatus"); if (st && $("tabmake").disabled) st.textContent = "エラー: " + e.message; });
+let redoArmed = false;
+$("tabredo").onclick = () => { if (!redoArmed) { redoArmed = true; $("tabredo").textContent = "直した所も消えます。もう一度押す"; setTimeout(() => { redoArmed = false; $("tabredo").textContent = "作りなおす"; }, 3500); return; }
+  redoArmed = false; $("tabredo").textContent = "作りなおす"; closeSheet(); buildTab(); };
+$("tabfinger").onclick = () => { assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); $("tabstatus").textContent = "弾きやすい押さえ方に付け直しました（音の高さはそのまま）。"; };
+$("tabstrings").onclick = () => { tab.five = !tab.five; if (!tab.five) tab.notes.forEach(n => { while (n.m < 28) n.m += 12; }); setStrings(tab.five); assignFrets(tab.notes); saveTab(); closeSheet(); drawTab(); };
+// ---- tap to set the beat ----
+let taps = null;
+function fitTaps(ts) {
+  if (ts.length < 4) return null;
+  const iv = []; for (let i = 1; i < ts.length; i++) iv.push(ts[i] - ts[i - 1]); iv.sort((a, b) => a - b);
+  let per = iv[iv.length >> 1]; if (!(per > 0.2 && per < 2)) return null;
+  let pts = ts.map(t => ({ k: Math.round((t - ts[0]) / per), t }));
+  const fit = ps => { const n = ps.length, mk = ps.reduce((a, p) => a + p.k, 0) / n, mt = ps.reduce((a, p) => a + p.t, 0) / n;
+    let c = 0, v = 0; for (const p of ps) { c += (p.k - mk) * (p.t - mt); v += (p.k - mk) ** 2; } const b = v ? c / v : per; return { b, a: mt - b * mk }; };
+  let f = fit(pts); pts = pts.filter(p => Math.abs(p.t - (f.a + f.b * p.k)) < f.b * 0.25); if (pts.length >= 4) f = fit(pts);
+  return f;
+}
+function tapShow() { const f = taps && fitTaps(taps); $("tapinfo").textContent = taps.length ? `${taps.length}回` + (f ? `・テンポ 約${Math.round(60 / f.b)}` : "") : "曲を流しながら、8回以上たたいてください"; $("tapok").disabled = !(f && taps.length >= 8); }
+function tapHit(e) { if (!taps) return; if (e) e.preventDefault(); if (!playing) return;
+  taps.push(now()); const b = $("tapbtn"); b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 80); tapShow(); }
+$("g-tap").onclick = async () => { taps = []; $("tapbox").hidden = false; tapShow(); closeSheet();
+  if (!playing) { const c = ensureCtx(); if (c.state === "suspended") await c.resume(); startAt(offset >= duration - 0.05 ? 0 : offset); } };
+$("tapbtn").addEventListener("pointerdown", tapHit);
+document.addEventListener("keydown", e => { if (taps && (e.code === "Space" || e.key === " ")) tapHit(e); }, true);
+$("tapreset").onclick = () => { taps = []; tapShow(); };
+$("tapcancel").onclick = () => { taps = null; $("tapbox").hidden = true; };
+$("tapok").onclick = () => {
+  const f = fitTaps(taps); if (!f) return;
+  const nb = []; let t = f.a - Math.ceil(f.a / f.b) * f.b; for (; t < duration + f.b; t += f.b) nb.push(t);
+  const k0 = Math.round((f.a - nb[0]) / f.b);
+  taps = null; $("tapbox").hidden = true;
+  const keepNotes = tab.notes.map(n => n); regrid(nb);
+  tab.downs = detectDowns(tab.beats, tab.notes, k0) || (() => { const d = []; if (k0 % 4) d.push(0); for (let k = k0 % 4; k < nb.length; k += 4) d.push(k); return d; })();
+  saveTab(); drawTab(); $("tabclick").checked = true;
+  $("tabstatus").textContent = `たたいた拍（テンポ 約${Math.round(60 / f.b)}）に合わせました。クリック音で確かめてみてください。`;
+};
+$("g-auto").onclick = async () => {
+  try { if (!lastDrum || !lastKick) { $("tabstatus").textContent = "ドラムの音を調べています…"; await ensureDrumEnv(); }
+    regrid(bestPhase(tab.beats, tab.notes.map(n => slotTime(n.s)))); $("tabstatus").textContent = "拍の位置を合わせ直しました。クリック音で確かめてみてください。"; }
+  catch (e) { $("tabstatus").textContent = "合わせ直せませんでした: " + (e && e.message || e); } };
+$("g-early").onclick = () => regrid(shiftBeats(tab.beats, 0.25));
+$("g-late").onclick = () => regrid(shiftBeats(tab.beats, -0.25));
+async function redetectMeter(msg) { await ensureDrumEnv(); tab.downs = detectDowns(tab.beats, tab.notes) || tab.downs; tab.shift = 0; saveTab(); closeSheet(); drawTab(); if (msg) $("tabstatus").textContent = msg; }
+$("g-x2").onclick = () => { const b = tab.beats, nb = []; for (let i = 0; i < b.length - 1; i++) nb.push(b[i], (b[i] + b[i + 1]) / 2); nb.push(b[b.length - 1]); regrid(nb); redetectMeter(); };
+$("g-half").onclick = () => { if (tab.beats.length < 8) return; regrid(tab.beats.filter((_, i) => i % 2 === 0)); redetectMeter(); };
+$("g-meter").onclick = () => redetectMeter("拍子を検出し直しました。").catch(e => $("tabstatus").textContent = "検出できませんでした: " + (e && e.message || e));
+$("tabshift").onclick = () => { let d = getDowns().slice(); if (d.length > 2 && d[0] === 0 && d[1] < d[2] - d[1]) d.shift(); d = d.map(k => k + 1).filter(k => k < tab.beats.length); if (d[0] > 0) d.unshift(0); tab.downs = d; tab.shift = 0; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab(); };
+function tabText() {
+  const bars = barList(), last = tab.notes.length ? tab.notes[tab.notes.length - 1].s : 0, nBars = barAt(bars, last) + 1, lines = [];
+  for (let r = 0; r < nBars; r += 4) {
+    const rows = STR.map(s => s.n + "|");
+    for (let b = r; b < Math.min(nBars, r + 4); b++) {
+      for (let q = 0; q < bars[b].len; q++) { const s = bars[b].sb + q, nt = tab.notes.find(n => n.s === s);
+        STR.forEach((_, i) => { const f = nt && nt.str === i ? String(nt.fret) : ""; rows[i] += (f + "--").slice(0, 2); }); }
+      STR.forEach((_, i) => rows[i] += "|");
+    }
+    lines.push(`(${r + 1}小節目〜 ${bars.slice(r, r + 4).map(b => b.n + "/4").join(" ")})`, ...rows, "");
+  }
+  return lines.join("\n");
+}
+$("tabcopy").onclick = async () => { const txt = tabText(), ta = $("tabtext"); ta.value = txt;
+  try { await navigator.clipboard.writeText(txt); $("tabstatus").textContent = "テキストの TAB をコピーしました。メモ帳などに貼りつけられます。"; ta.hidden = true; }
+  catch (e) { ta.hidden = false; ta.focus(); ta.select(); $("tabstatus").textContent = "自動でコピーできませんでした。下の文字を選んでコピーしてください。"; } };
+let rsT = 0; window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setTimeout(() => { if (tab) { const keep = sel; drawTab(); sel = keep; refreshSel(); } }, 200); });
+
+// ---------- playback follow ----------
+(() => { let m = "play"; try { m = localStorage.getItem("mixer-tabmode") || "play"; } catch (_) { } setMode(m === "edit"); })();
+let clickNext = -1, clickFrom = null;
+function beep(when, strong) { const c = ctx, o = c.createOscillator(), g = c.createGain(); o.type = "square"; o.frequency.value = strong ? 1600 : 1100;
+  g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(strong ? 0.35 : 0.22, when + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
+  o.connect(g).connect(c.destination); o.start(when); o.stop(when + 0.05); }
+function clickTick() {
+  if (!tab || !playing || !$("tabclick").checked) { clickFrom = null; return; }
+  if (clickFrom !== startedAt) { clickFrom = startedAt; const t = now(); clickNext = tab.beats.findIndex(b => b >= t - 0.005); }
+  while (clickNext >= 0 && clickNext < tab.beats.length) { const bt = tab.beats[clickNext], when = startedAt + (bt - offset);
+    if (when > ctx.currentTime + 0.2) break;
+    if (when >= ctx.currentTime - 0.01 && (!loop || bt < loop.b)) beep(Math.max(when, ctx.currentTime), !!(tabLayout && tabLayout.downSet && tabLayout.downSet.has(clickNext)));
+    clickNext++; }
+}
+function tabTick() {
+  clickTick();
+  if (loop && playing && now() >= loop.b) startAt(loop.a);
+  if (!tab || !tabRows.length) return;
+  const g = timeToSlot(now()), L = tabLayout; if (!L || !L.bars) return; const r = Math.floor(barAt(L.bars, g) / L.bpr);
+  if (lastRow !== r) { if (tabRows[lastRow]) tabRows[lastRow].cur.hidden = true; lastRow = r;
+    if (tabRows[r] && playing && $("tabfollow").checked) { const v = $("tabview"), el = tabRows[r].div; v.scrollTo({ top: v.scrollTop + el.getBoundingClientRect().top - v.getBoundingClientRect().top - 4, behavior: "smooth" }); } }
+  const row = tabRows[r]; if (row && row.drawn) { const x = slotX(row, g); if (x != null) { row.cur.style.left = x + "px"; row.cur.hidden = !(playing || offset > 0); } }
+  const gi = Math.floor(g);
+  for (const n of tab.notes) if (n._els && n._els.length) { const on = playing && gi >= n.s && gi < n.s + n.len; if (n._on !== on) { n._on = on; n._els.forEach(e => e.classList.toggle("now", on)); } }
+}
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (tab) drawTab(); }); } catch (e) { }
+</script>
+
+</body></html>
