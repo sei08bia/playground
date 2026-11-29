@@ -111,7 +111,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 23</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 24</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -757,7 +757,7 @@ function assignFrets(notes) {
         if (c.f === 0) v += 0.5 + (ph >= 4 ? (0.6 + 0.15 * (ph - 4)) * (dt <= 2 ? 1.5 : 1) : 0); // open strings only when they save a shift
         const ds = Math.abs(c.i - q.i), dm = Math.abs(notes[k].m - notes[k - 1].m);
         v += ds * 0.06 + (ds >= 2 ? 0.08 * speed : 0) + (ds >= 3 ? 0.8 : 0); // skipping strings
-        if (dm > 0 && dm <= 2) { v += c.i === q.i ? -0.35 : 0.3; if (c.f === 0 && q.f > 0) v += 0.6; } // no open string in the middle of a fretted run // stepwise lines stay on one string (4→5→6)
+        if (dm > 0 && dm <= 2) { v += c.i === q.i ? -0.6 : 0.6; if (c.f === 0 && q.f > 0) v += 0.6; } // no open string in the middle of a fretted run // stepwise lines stay on one string (4→5→6)
         if (dm === 12 && ds === 2 && Math.abs(c.f - q.f) === 2) v -= 1.0; // standard octave shape (E4→D6)
         if (dm === 0) v += c.i === q.i ? -0.3 : 0.5; // a repeated note stays where it is
         if (v < best) { best = v; bj = j; bh = nh; } });
