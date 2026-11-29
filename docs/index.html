@@ -111,7 +111,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 21</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 22</p>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
 
@@ -732,8 +732,8 @@ function assignFrets(notes) {
       if (f === 0) out.push({ i, f, p: -1 }); // open string: hand stays where it is
       else for (let q = Math.max(1, f - SPAN); q <= f; q++) out.push({ i, f, p: q }); });
     return out; });
-  const local = c => { let v = 0.02 * c.f + (c.f > 0 ? 0.04 * c.p : 0) + (c.f > 12 ? 0.6 + 0.3 * (c.f - 12) : 0) + (c.f > 15 ? 3 : 0);
-    if (c.f > 0) { const d = c.f - c.p; v += d === SPAN ? 0.25 : d === 2 ? 0.05 : 0; if (c.p >= 9 && d === SPAN) v += 0.4; } // pinky stretch
+  const local = c => { let v = 0.02 * c.f + (c.f > 0 ? 0.02 * c.p : 0) + (c.f > 12 ? 0.6 + 0.3 * (c.f - 12) : 0) + (c.f > 15 ? 3 : 0);
+    if (c.f > 0) { const d = c.f - c.p; v += d === SPAN ? (c.p <= 2 ? 0.12 : 0.05) : 0; } // pinky stretch
     return v; };
   let cost = [], hand = [], back = [];
   const first = states[0];
@@ -747,10 +747,13 @@ function assignFrets(notes) {
     cs.forEach(c => { let best = Infinity, bj = -1, bh = 3;
       ps.forEach((q, j) => { const ph = hand[k - 1][j]; const nh = c.f === 0 ? ph : c.p;
         let v = cost[k - 1][j] + local(c);
-        if (nh !== ph) { const d = Math.abs(nh - ph); let sh = (0.3 + 0.35 * d + (d > 4 ? 1.2 * (d - 4) : 0)) * speed; if (q.f === 0 && ph <= 3) sh *= 0.6; v += sh; }
-        if (c.f === 0 && ph >= 4) v += (0.6 + 0.15 * (ph - 4)) * (dt <= 2 ? 1.5 : 1); // open strings feel odd once the hand is up the neck
-        const ds = Math.abs(c.i - q.i); v += ds * 0.06 + (ds >= 2 ? 0.08 * speed : 0);
-        if (c.i === q.i && c.f === q.f) v -= 0.05;
+        if (nh !== ph) { const d = Math.abs(nh - ph); let sh = (d <= 1 ? 0.1 : 0.15 + 0.3 * (d - 1) + (d > 4 ? 1.0 * (d - 4) : 0)) * speed; if (q.f === 0 && ph <= 3) sh *= 0.6; v += sh; }
+        if (c.f === 0) v += 0.5 + (ph >= 4 ? (0.6 + 0.15 * (ph - 4)) * (dt <= 2 ? 1.5 : 1) : 0); // open strings only when they save a shift
+        const ds = Math.abs(c.i - q.i), dm = Math.abs(notes[k].m - notes[k - 1].m);
+        v += ds * 0.06 + (ds >= 2 ? 0.08 * speed : 0) + (ds >= 3 ? 0.8 : 0); // skipping strings
+        if (dm > 0 && dm <= 2) { v += c.i === q.i ? -0.35 : 0.3; if (c.f === 0 && q.f > 0) v += 0.6; } // no open string in the middle of a fretted run // stepwise lines stay on one string (4→5→6)
+        if (dm === 12 && ds === 2 && Math.abs(c.f - q.f) === 2) v -= 1.0; // standard octave shape (E4→D6)
+        if (dm === 0) v += c.i === q.i ? -0.3 : 0.5; // a repeated note stays where it is
         if (v < best) { best = v; bj = j; bh = nh; } });
       cc.push(best); hh.push(bh); bb.push(bj); });
     cost.push(cc); hand.push(hh); back.push(bb);
