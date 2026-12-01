@@ -112,7 +112,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 30</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 31</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -597,9 +597,12 @@ async function detectPitch(x, sr, hop, onp) {
 }
 
 // ---------- notes ----------
+let NOTE_THR = 0.1, NOTE_REL = 0.15, NOTE_AP = 0.3;
 function makeNotes(p, frameSec) {
   const n = p.f0.length; let mx = 0; for (const r of p.rms) mx = Math.max(mx, r);
-  const thr = mx * 0.04, mid = new Float32Array(n), voiced = new Uint8Array(n);
+  // loudness bar: relative to the bass's typical loud level, so faint leakage from other parts is ignored
+  const srt = Array.from(p.rms).filter(r => r > 1e-4).sort((a, b) => a - b), q = f => srt.length ? srt[Math.min(srt.length - 1, Math.floor(srt.length * f))] : 0;
+  const loud = q(0.95) || mx, thr = Math.max(mx * 0.04, loud * NOTE_THR), mid = new Float32Array(n), voiced = new Uint8Array(n);
   for (let t = 0; t < n; t++) { voiced[t] = p.rms[t] > thr && p.ap[t] < 0.3 ? 1 : 0; mid[t] = 69 + 12 * Math.log2(p.f0[t] / 440); }
   const mr = new Float32Array(n); // median-smoothed midi
   for (let t = 0; t < n; t++) { const w = []; for (let k = -2; k <= 2; k++) { const u = t + k; if (u >= 0 && u < n && voiced[u]) w.push(mid[u]); } w.sort((a, b) => a - b); mr[t] = w.length ? Math.round(w[w.length >> 1]) : 0; }
@@ -617,6 +620,12 @@ function makeNotes(p, frameSec) {
     cur.ms.push(mr[t]);
   }
   close(n - 1);
+  // per-note check: drop notes far quieter than the bass's usual notes, or whose pitch is unclear
+  const info = notes.map(nt => { const r = [], ap = []; for (let t = nt.start; t < nt.end; t++) { r.push(p.rms[t]); ap.push(p.ap[t]); }
+    r.sort((a, b) => a - b); ap.sort((a, b) => a - b); return { pk: r[Math.floor(r.length * 0.8)], ap: ap[ap.length >> 1] }; });
+  const pks = info.map(i => i.pk).sort((a, b) => a - b), typ = pks.length ? pks[Math.floor(pks.length * 0.6)] : 0;
+  const kept = notes.filter((nt, i) => info[i].pk > typ * NOTE_REL && info[i].ap < NOTE_AP);
+  notes.length = 0; notes.push(...kept);
   return notes.map(nt => {
     const ms = nt.ms.slice(0, Math.max(1, Math.ceil(nt.ms.length * 0.7))).sort((a, b) => a - b);
     let m = ms[ms.length >> 1]; while (m < 23) m += 12; while (m > 43 + MAXF) m -= 12;
