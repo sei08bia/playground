@@ -250,7 +250,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
     <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
   <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
-  <span class="ver">版 41</span>
+  <span class="ver">版 42</span>
   <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
 </div></header>
 <div class="wrap">
@@ -329,7 +329,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <span class="seg folseg" id="tabfollowlab" hidden title="再生中に画面を動かすか"><button class="btn on" data-fol="1">画面がついていく</button><button class="btn" data-fol="0">画面を止める</button></span>
       <input type="checkbox" id="tabfollow" checked hidden>
     </div>
-    <div id="gridbtns" hidden><details class="more"><summary>拍の位置・拍子を直す</summary>
+    <div id="gridbtns" hidden><details class="more"><summary>拍の位置・拍子を直す（小節ごとも）</summary>
     <div class="tabbtns">
       <span class="shlab" style="width:auto">拍の位置</span>
       <button class="btn primary" id="g-tap">タップで合わせる</button><button class="btn" id="g-auto">自動で合わせ直す</button><button class="btn" id="g-early">← 16分早く</button><button class="btn" id="g-late">16分遅く →</button>
@@ -338,6 +338,13 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <label class="follow">拍子 <select id="meterSel"><option value="0">自動</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option></select></label>
       <label class="follow"><input type="checkbox" id="tabclick"> クリック音</label>
     </div>
+    <div class="tabbtns barfix">
+      <span class="shlab" style="width:auto" id="barinfo">再生位置の小節</span>
+      <button class="btn" id="b-less" title="この小節を1拍短くする（後ろの小節線も一緒に動く）">この小節 −1拍</button><button class="btn" id="b-more" title="この小節を1拍長くする（後ろの小節線も一緒に動く）">この小節 ＋1拍</button>
+      <label class="follow">ここから後ろを <select id="b-meter"><option value="">えらぶ</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option><option value="5">5/4</option><option value="6">6/4</option></select></label>
+      <button class="btn" id="b-early">ここから後ろの拍 ← 16分</button><button class="btn" id="b-late">16分 → </button>
+    </div>
+    <p class="note barhint">曲を止めて、ずれている小節を楽譜でタップ（そこが再生位置になります）→ ここで直します。直すのはその小節と、そこから後ろだけです。</p>
     </details></div>
     <div class="tapbox" id="tapbox" hidden>
       <button class="tapbtn" id="tapbtn">ここを拍に合わせてタップ<br><small>スペースキーでもOK・1拍目から始めると小節線も合います</small></button>
@@ -1420,6 +1427,25 @@ $("g-x2").onclick = () => { const b = tab.beats, nb = []; for (let i = 0; i < b.
 $("g-half").onclick = () => { if (tab.beats.length < 8) return; regrid(tab.beats.filter((_, i) => i % 2 === 0)); redetectMeter(); };
 $("meterSel").onchange = e => { tab.meter = +e.target.value; redetectMeter(tab.meter ? `曲全体を ${tab.meter}/4 にしました。` : "拍子を自動で検出し直しました。").catch(err => $("tabstatus").textContent = "変えられませんでした: " + (err && err.message || err)); };
 $("g-meter").onclick = () => redetectMeter("拍子を検出し直しました。").catch(e => $("tabstatus").textContent = "検出できませんでした: " + (e && e.message || e));
+// ---- per-bar fixes (from the bar at the play position) ----
+function curBar() { const bars = barList(); return { bars, i: barAt(bars, Math.floor(timeToSlot(now()) + 1e-6)) }; }
+function setBars(bars, msg) { const d = []; for (const b of bars) { const k = b.sb / 4; if (k >= tab.beats.length) break; if (!d.length || k > d[d.length - 1]) d.push(k); }
+  if (d[0] > 0) d.unshift(0); tab.downs = d; tab.shift = 0; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab(); updBarInfo(); if (msg) $("tabstatus").textContent = msg; }
+function barLen(delta) { if (!tab) return; const { bars, i } = curBar(), b = bars[i], n = b.n + delta; if (n < 1 || n > 8) return;
+  b.n = n; b.len = n * 4; for (let j = i + 1; j < bars.length; j++) bars[j].sb += delta * 4;
+  setBars(bars, `${b.no}小節目を ${n}拍にしました（後ろの小節線も${delta > 0 ? "1拍後ろ" : "1拍前"}へ）。`); }
+function barMeterFrom(n) { if (!tab || !n) return; const { bars, i } = curBar(), out = bars.slice(0, i); let sb = bars[i].sb;
+  for (; sb / 4 < tab.beats.length; sb += n * 4) out.push({ sb, n, len: n * 4 }); setBars(out, `${bars[i].no}小節目から後ろを ${n}/4 にしました。`); }
+function beatsFrom(frac) { if (!tab) return; const { bars, i } = curBar(), k0 = bars[i].sb / 4, b = tab.beats;
+  const nb = b.map((x, k) => { if (k < k0) return x; const iv = k < b.length - 1 ? b[k + 1] - x : x - b[k - 1]; return x + frac * iv; });
+  regrid(nb); updBarInfo(); $("tabstatus").textContent = `${bars[i].no}小節目から後ろの拍を16分${frac < 0 ? "早く" : "遅く"}しました。`; }
+function updBarInfo() { const el = $("barinfo"); if (!el || !tab || !tab.beats) return; const { bars, i } = curBar(); el.textContent = `再生位置: ${bars[i].no}小節目（${bars[i].n}/4）`; }
+$("b-less").onclick = () => barLen(-1);
+$("b-more").onclick = () => barLen(1);
+$("b-meter").onchange = e => { barMeterFrom(+e.target.value); e.target.value = ""; };
+$("b-early").onclick = () => beatsFrom(-0.25);
+$("b-late").onclick = () => beatsFrom(0.25);
+setInterval(() => { const d = $("gridbtns"); if (d && !d.hidden && d.querySelector("details").open) updBarInfo(); }, 300);
 $("tabshift").onclick = () => { let d = getDowns().slice(); if (d.length > 2 && d[0] === 0 && d[1] < d[2] - d[1]) d.shift(); d = d.map(k => k + 1).filter(k => k < tab.beats.length); if (d[0] > 0) d.unshift(0); tab.downs = d; tab.shift = 0; loop = null; $("loopoff").hidden = true; saveTab(); closeSheet(); drawTab(); };
 function tabText() {
   const bars = barList(), last = tab.notes.length ? tab.notes[tab.notes.length - 1].s : 0, nBars = barAt(bars, last) + 1, lines = [];
