@@ -112,17 +112,98 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .rollwrap canvas.grab{cursor:grabbing}
 .rollhint{font-size:12px;color:var(--muted);margin:0}
 .rollsel{font-family:var(--mono);font-size:13px;min-width:9em}
+
+/* ===== product skin (v35): studio console look ===== */
+:root{--bg:#f4f2ef;--panel:#ffffff;--fg:#1c1718;--muted:#6f6668;--line:#e6e1dc;--accent:#d8432b;--accent-fg:#fff;--track:#ebe6e1;
+  --band:#4a1420;--band2:#5e1a28;--band-ink:#fbeee9;--band-mut:#e0b9b4;--soft:#f8f6f3;--shadow:0 1px 2px rgba(40,20,20,.06),0 8px 24px rgba(40,20,20,.06)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121011;--panel:#1b1819;--fg:#f1ebe8;--muted:#a59a98;--line:#2e2829;--accent:#ff6a4d;--accent-fg:#1a0905;--track:#2c2627;
+  --band:#2b0b12;--band2:#3a111a;--band-ink:#fbeee9;--band-mut:#c99a95;--soft:#161314;--shadow:0 1px 2px rgba(0,0,0,.4)}}
+:root[data-theme="dark"]{--bg:#121011;--panel:#1b1819;--fg:#f1ebe8;--muted:#a59a98;--line:#2e2829;--accent:#ff6a4d;--accent-fg:#1a0905;--track:#2c2627;
+  --band:#2b0b12;--band2:#3a111a;--band-ink:#fbeee9;--band-mut:#c99a95;--soft:#161314;--shadow:0 1px 2px rgba(0,0,0,.4)}
+*{box-sizing:border-box}
+body{font-size:15px;overflow-x:clip}
+.top{background:var(--band);color:var(--band-ink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 22px);padding-bottom:22px;
+  padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.topin{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.logo{width:46px;height:46px;flex:none;border-radius:12px;background:var(--band2);display:grid;place-items:center}
+.brand{flex:1;min-width:14em}
+.brand h1{font-size:clamp(24px,3.2vw,34px);line-height:1.1;margin:0;color:var(--band-ink);font-weight:700}
+.brand p{margin:4px 0 0;font-size:13.5px;color:var(--band-mut);max-width:60ch}
+.ver{font-family:var(--mono);font-size:12px;color:var(--band-mut);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.top .newver{border-color:rgba(255,255,255,.35);color:var(--band-ink);width:100%}
+.wrap{max-width:1240px;gap:18px;padding-block:22px 56px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+@media (min-width:1000px){.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start;
+  grid-template-areas:"in mix" "song mix" "pre mix" "exp mix" "tab tab"}
+  #p-in{grid-area:in}#p-song{grid-area:song}#p-pre{grid-area:pre}#strips{grid-area:mix}#exportpanel{grid-area:exp}#tabpanel{grid-area:tab}}
+.panel{border:1px solid var(--line);border-radius:16px;padding:18px 20px;gap:14px;box-shadow:var(--shadow)}
+label.lab,.shlab{font-size:13px;font-weight:700;color:var(--fg);letter-spacing:0}
+.status{font-size:13px}
+select{min-height:44px;padding:8px 12px;border-radius:10px;background:var(--soft);font-size:15px;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+.btn,.del,.cancel{min-height:38px;padding:7px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-size:14px;font-weight:500;transition:border-color .15s,background .15s}
+.btn:hover,.del:hover,.cancel:hover{border-color:var(--fg)}
+.btn.primary,.btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:700}
+.btn.primary:hover,.btn.on:hover{filter:brightness(1.06);border-color:var(--accent)}
+.seg{gap:0;border:1px solid var(--line);border-radius:10px;padding:2px;background:var(--soft)}
+.seg .btn{border:0;background:transparent;min-height:34px}.seg .btn.on{background:var(--panel);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.drop{border:1.5px dashed var(--line);border-radius:14px;padding:30px 16px;background:var(--soft);font-size:14px;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--panel)}
+.drop b{display:block;font-size:16px;margin-bottom:4px}
+.drop::before{content:"";display:block;width:40px;height:40px;margin:0 auto 10px;border-radius:50%;background:var(--accent);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3v12m0-12-5 5m5-5 5 5M4 17v3h16v-3' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/24px no-repeat,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.bar{height:8px;background:var(--track)}.bar i{background:var(--accent)}
+.follow{font-size:13.5px;line-height:1.45;align-items:flex-start}
+.follow:has(select){white-space:nowrap;align-items:center}.follow select{width:auto;min-height:38px}
+.follow input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px;flex:none}
+/* transport */
+.transport{gap:16px;padding:14px;border-radius:14px;background:var(--soft);border:1px solid var(--line)}
+.play{width:60px;height:60px;font-size:20px;box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 35%,transparent);transition:transform .1s}
+.play:active{transform:scale(.96)}
+.time{font-size:13px;margin-top:4px}
+input[type=range]{-webkit-appearance:none;appearance:none;height:22px;background:transparent;cursor:pointer;--pc:var(--accent)}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--track)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--track)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--pc)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:var(--panel);border:3px solid var(--pc);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--panel);border:3px solid var(--pc);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.master{font-size:13.5px;color:var(--fg);font-weight:500}
+/* mixer */
+#strips{gap:2px;padding-block:8px}
+#strips::before{content:"ミキサー";font-weight:700;font-size:13px;padding:6px 0 8px}
+.strip{grid-template-columns:8em minmax(0,1fr) 3.4em auto;padding:12px 0;gap:12px}
+.name{font-size:15px}
+.chip{width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 0%,transparent)}
+.name small{font-size:11.5px}
+.vol{font-size:13px;color:var(--fg)}
+.ms button{width:38px;height:34px;border-radius:9px;background:var(--soft);font-weight:700}
+.ms button.m.on{background:var(--mute);border-color:var(--mute)}
+.meter{height:4px;margin-top:-8px}
+#row-vocals{--pc:var(--c-vocals)}#row-drums{--pc:var(--c-drums)}#row-bass{--pc:var(--c-bass)}#row-guitar{--pc:var(--c-guitar)}#row-piano{--pc:var(--c-piano)}#row-other{--pc:var(--c-other)}#row-chorus{--pc:var(--c-chorus)}
+.strip input[type=range]{--pc:inherit}
+.presets{gap:8px}
+.presets button{min-height:40px;padding:8px 16px;background:var(--soft);font-size:14px;font-weight:500;transition:border-color .15s}
+.presets button:hover{border-color:var(--fg)}
+/* TAB */
+#tabpanel{padding:22px 24px}
+#tabpanel .tabhead .lab{font-size:20px}
+.tabbtns{gap:8px}
+#gridbtns,.rollbox{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px}
+#tabview{border-top:1px solid var(--line);padding-top:10px}
+.rollwrap{border-radius:10px}
+.sheet{border-radius:18px 18px 0 0}
+@media (max-width:480px){.panel{padding:16px}.strip{grid-template-columns:6.4em minmax(0,1fr) auto}.play{width:54px;height:54px}}
 </style>
 
+<header class="top"><div class="topin">
+  <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
+    <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
+  <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
+  <span class="ver">版 35</span>
+  <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
+</div></header>
 <div class="wrap">
-  <div>
-    <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 34</p>
-    <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
-    <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
-  </div>
 
-  <div class="panel">
+  <div class="panel" id="p-in">
     <label class="lab">曲を入れる</label>
     <div class="drop" id="drop" tabindex="0" role="button"><b>ここに曲のファイルをドラッグ</b><br>またはタップして選ぶ（mp3・m4a・wav など）</div>
     <input type="file" id="files" accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg" hidden>
@@ -136,7 +217,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
     <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
   </div>
 
-  <div class="panel">
+  <div class="panel" id="p-song">
     <label class="lab" for="song">曲をえらぶ</label>
     <div class="songrow"><select id="song"></select><button class="del" id="del" hidden>削除</button></div>
     <button class="btn" id="chorusbtn" hidden>コーラスを分ける（ボーカルをメインとコーラスに）</button>
@@ -152,7 +233,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
     <button class="btn loopchip" id="loopoff" hidden>くり返しをやめる</button>
   </div>
 
-  <div class="panel">
+  <div class="panel" id="p-pre">
     <label class="lab">すぐ使える設定</label>
     <div class="presets">
       <button data-p="all">ぜんぶ</button>
@@ -523,7 +604,7 @@ async function splitChorus(){
 }
 $("chorusbtn").addEventListener("click",splitChorus);
 // ---- new-version notice (web-site version; GitHub Pages lets browsers reuse an old page for ~10 minutes) ----
-(()=>{ if(!window.STEM_SITE) return; const mine=+((document.querySelector(".sub").textContent.match(/版 (\d+)/)||[])[1]||0);
+(()=>{ if(!window.STEM_SITE) return; const mine=+((document.querySelector(".ver").textContent.match(/版 (\d+)/)||[])[1]||0);
   const check=()=>fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"}).then(r=>r.text()).then(t=>{const v=+((t.match(/版 (\d+)/)||[])[1]||0); if(v>mine) $("newver").hidden=false}).catch(()=>{});
   setTimeout(check,3000); setInterval(check,5*60*1000);
   $("newverbtn").addEventListener("click",()=>{ location.replace(location.pathname+"?v="+Date.now()) }); })();
