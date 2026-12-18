@@ -133,9 +133,14 @@ body{font-size:15px;overflow-x:clip}
 .ver{font-family:var(--mono);font-size:12px;color:var(--band-mut);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:3px 10px;white-space:nowrap}
 .top .newver{border-color:rgba(255,255,255,.35);color:var(--band-ink);width:100%}
 .wrap{max-width:1240px;gap:18px;padding-block:22px 56px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
-@media (min-width:1000px){.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start;
-  grid-template-areas:"in mix" "song mix" "pre mix" "exp mix" "tab tab"}
-  #p-in{grid-area:in}#p-song{grid-area:song}#p-pre{grid-area:pre}#strips{grid-area:mix}#exportpanel{grid-area:exp}#tabpanel{grid-area:tab}}
+.side,.mixcol{display:contents}
+#p-in{order:1}#p-song{order:2}#p-pre{order:3}#strips{order:4}#exportpanel{order:5}#tabpanel{order:6}
+details.more>summary{cursor:pointer;font-size:13px;font-weight:700;list-style:none;display:flex;align-items:center;gap:6px;min-height:28px}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
+details.more[open]>summary::before{transform:rotate(45deg)}
+details.more[open]{display:flex;flex-direction:column;gap:10px}
+
 .panel{border:1px solid var(--line);border-radius:16px;padding:18px 20px;gap:14px;box-shadow:var(--shadow)}
 label.lab,.shlab{font-size:13px;font-weight:700;color:var(--fg);letter-spacing:0}
 .status{font-size:13px}
@@ -193,17 +198,54 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 .rollwrap{border-radius:10px}
 .sheet{border-radius:18px 18px 0 0}
 @media (max-width:480px){.panel{padding:16px}.strip{grid-template-columns:6.4em minmax(0,1fr) auto}.play{width:54px;height:54px}}
+/* one screen on a computer: only the TAB scrolls */
+@media (min-width:1000px) and (min-height:560px){
+  html,body{height:100%}
+  body{overflow:hidden;display:flex;flex-direction:column}
+  .top{flex:none;padding-top:calc(env(safe-area-inset-top,0px) + 9px);padding-bottom:9px;padding-left:16px;padding-right:16px}
+  .topin{max-width:none}
+  .brand p{display:none}.logo{width:34px;height:34px;border-radius:10px}.brand h1{font-size:21px}
+  .top .newver{width:auto;margin:0;padding:6px 10px}
+  .wrap{flex:1;min-height:0;max-width:none;width:100%;display:grid;gap:12px;padding:12px 16px;
+    grid-template-columns:clamp(250px,22vw,310px) minmax(0,1fr) clamp(250px,22vw,310px);grid-template-rows:minmax(0,1fr);grid-template-areas:"side tab mix"}
+  .side,.mixcol{display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto}
+  .side{grid-area:side}.mixcol{grid-area:mix}
+  #tabpanel{grid-area:tab;min-height:0;overflow:hidden;padding:12px 16px;gap:8px}
+  #tabview{flex:1;min-height:0;max-height:none}
+  .panel{padding:12px 14px;gap:10px;border-radius:14px}
+  .drop{padding:12px 10px;font-size:12px}
+  .drop::before{width:30px;height:30px;margin-bottom:6px;-webkit-mask-size:18px,auto}
+  .drop b{font-size:14px;margin-bottom:2px}
+  #p-in>.lab,#p-pre>.lab,#p-song>.lab{display:none}
+  .transport{padding:8px 10px;gap:10px}.play{width:44px;height:44px;font-size:16px}
+  .time{margin-top:0;font-size:12px}
+  .master{grid-template-columns:auto minmax(0,1fr) 3em;gap:8px}
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}.presets button{min-height:32px;padding:4px 6px;font-size:12.5px}
+  #strips{padding-block:4px;gap:0}
+  #strips::before{padding:2px 0 4px}
+  .strip{padding:6px 0;gap:8px;grid-template-columns:5em minmax(0,1fr) auto}
+  .strip .vol{display:none}
+  .name small{display:none}.name{font-size:13.5px;gap:6px}
+  .meter{margin-top:-4px}
+  .ms{gap:4px}.ms button{width:30px;height:28px;font-size:11px}
+  #tabpanel .tabhead .lab{font-size:17px}
+  .tabbtns{gap:6px}.tabbtns .btn{min-height:32px;padding:4px 11px;font-size:13px}
+  #gridbtns{padding:6px 10px}
+  .rollwrap{max-height:42vh;overflow-y:auto}
+  #tabnote{display:none}
+}
 </style>
 
 <header class="top"><div class="topin">
   <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
     <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
   <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
-  <span class="ver">版 35</span>
+  <span class="ver">版 36</span>
   <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
 </div></header>
 <div class="wrap">
 
+  <aside class="side" id="side">
   <div class="panel" id="p-in">
     <label class="lab">曲を入れる</label>
     <div class="drop" id="drop" tabindex="0" role="button"><b>ここに曲のファイルをドラッグ</b><br>またはタップして選ぶ（mp3・m4a・wav など）</div>
@@ -213,9 +255,11 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <div class="bar"><i id="jobbar"></i></div>
       <div class="status" id="jobstatus"></div>
     </div>
+    <details class="more"><summary>分け方の設定</summary>
     <label class="follow"><input type="checkbox" id="autochorus" checked> 分けたあと、続けてコーラス（ハモリ・バックコーラス）も分ける</label>
     <label class="follow"><input type="checkbox" id="usegpu" checked> GPU を使う（使えるパソコンなら速くなります。最初に CPU と答え合わせして、合わないときは自動で使いません）</label>
     <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
+    </details>
   </div>
 
   <div class="panel" id="p-song">
@@ -234,6 +278,21 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
     <button class="btn loopchip" id="loopoff" hidden>くり返しをやめる</button>
   </div>
 
+
+
+  <div class="panel" id="exportpanel" hidden>
+    <details class="more" id="savebox"><summary>保存（mp3・曲ファイル）</summary>
+    <label class="lab" for="exportwhat">mp3 で保存</label>
+    <div class="songrow"><select id="exportwhat"></select><button class="btn primary" id="exportbtn">ダウンロード</button></div>
+    <div class="status" id="exportstatus"></div>
+    <label class="lab">曲ファイル（分けた音＋TAB をまとめて保存）</label>
+    <div class="songrow"><button class="btn primary" id="bkbtn">ファイルに保存</button><button class="btn" id="bkload">ファイルから読みこむ</button><input type="file" id="bkfile" accept=".stems" hidden></div>
+    <div class="status" id="bkstatus">保存しておけば、端末の保存が消えても、分け直さずにすぐ戻せます（4分の曲で約30MB・保存に1分ほど）。</div>
+    </details>
+  </div>
+
+  </aside>
+  <section class="mixcol">
   <div class="panel" id="p-pre">
     <label class="lab">すぐ使える設定</label>
     <div class="presets">
@@ -247,17 +306,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <button data-p="nochorus" class="needchorus" hidden>コーラスなし</button>
     </div>
   </div>
-
-  <div class="panel" id="strips"></div>
-
-  <div class="panel" id="exportpanel" hidden>
-    <label class="lab" for="exportwhat">mp3 で保存</label>
-    <div class="songrow"><select id="exportwhat"></select><button class="btn primary" id="exportbtn">ダウンロード</button></div>
-    <div class="status" id="exportstatus"></div>
-    <label class="lab">曲ファイル（分けた音＋TAB をまとめて保存）</label>
-    <div class="songrow"><button class="btn primary" id="bkbtn">ファイルに保存</button><button class="btn" id="bkload">ファイルから読みこむ</button><input type="file" id="bkfile" accept=".stems" hidden></div>
-    <div class="status" id="bkstatus">保存しておけば、端末の保存が消えても、分け直さずにすぐ戻せます（4分の曲で約30MB・保存に1分ほど）。</div>
-  </div>
+  <div class="panel" id="strips"></div></section>
 
   <div class="panel" id="tabpanel">
     <div class="tabhead"><label class="lab">ベース TAB</label><span class="tabinfo" id="tabinfo"></span></div>
@@ -271,7 +320,8 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <button class="btn" id="tabredo" hidden>作りなおす</button>
       <label class="follow" id="tabfollowlab" hidden><input type="checkbox" id="tabfollow" checked> 再生位置についていく</label>
     </div>
-    <div class="tabbtns" id="gridbtns" hidden>
+    <div id="gridbtns" hidden><details class="more"><summary>拍の位置・拍子を直す</summary>
+    <div class="tabbtns">
       <span class="shlab" style="width:auto">拍の位置</span>
       <button class="btn primary" id="g-tap">タップで合わせる</button><button class="btn" id="g-auto">自動で合わせ直す</button><button class="btn" id="g-early">← 16分早く</button><button class="btn" id="g-late">16分遅く →</button>
       <button class="btn" id="g-x2">テンポ×2</button><button class="btn" id="g-half">テンポ÷2</button>
@@ -279,6 +329,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <label class="follow">拍子 <select id="meterSel"><option value="0">自動</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option></select></label>
       <label class="follow"><input type="checkbox" id="tabclick"> クリック音</label>
     </div>
+    </details></div>
     <div class="tapbox" id="tapbox" hidden>
       <button class="tapbtn" id="tapbtn">ここを拍に合わせてタップ<br><small>スペースキーでもOK・1拍目から始めると小節線も合います</small></button>
       <div class="tabbtns"><span class="tapinfo" id="tapinfo">曲を流しながら、8回以上たたいてください</span>
