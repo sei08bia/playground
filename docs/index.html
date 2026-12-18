@@ -118,7 +118,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 32</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 33</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -437,6 +437,7 @@ async function separateFile(file){
     // save to this device (keep 3)
     try{
       const stems={}; for(const k of ORDER){const a=new Int16Array(2*len); for(let ch=0;ch<2;ch++){const d=out[k].getChannelData(ch); for(let i=0;i<len;i++){const x=Math.max(-1,Math.min(1,d[i])); a[ch*len+i]=x*32767}} stems[k]=a}
+      try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch(_){}
       const id="s"+Date.now(); await dbPut({id,title,date:Date.now(),sr:SR,stems}); if(curSongId==="tmp"){curSongId=id; if(typeof tabSaveAs==="function") tabSaveAs(id)}
       const all=(await dbAll()).sort((a,b)=>b.date-a.date); for(const x of all.slice(3)) await dbDel(x.id);
       await refreshList(id); $("jobstatus").textContent="できました。この端末に保存したので、次からは「曲をえらぶ」からすぐ聞けます。";
