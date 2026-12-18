@@ -249,7 +249,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
     <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
   <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
-  <span class="ver">版 40</span>
+  <span class="ver">版 41</span>
   <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
 </div></header>
 <div class="wrap">
@@ -1001,14 +1001,15 @@ function mapDowns(oldBeats, newBeats) { // keep bar lines at the same times
 // 速いフレーズほど手の移動を高くつける動的計画法
 // playing techniques on a note (n.art = list of codes); "sl"/"hp" connect the note to the next one
 const ARTS = [{ k: "sl", name: "スライド", tip: "次の音へすべらせる（グリッサンド）" }, { k: "hp", name: "ハンマリング・プリング", tip: "次の音を左手だけで鳴らす（上がるとハンマリング H、下がるとプリング P）" },
-  { k: "in", name: "スライドイン", tip: "下からすべりこんで入る" }, { k: "fall", name: "フォール", tip: "音の終わりで下へすべり落とす" }, { k: "vib", name: "ビブラート", tip: "音をゆらす" }];
+  { k: "in", name: "スライドイン", tip: "下からすべりこんで入る" }, { k: "fall", name: "フォール", tip: "音の終わりで下へすべり落とす" }, { k: "vib", name: "ビブラート", tip: "音をゆらす" },
+  { k: "dead", name: "デッドノート ×", tip: "弦をミュートして音程のない「ブッ」という音（TAB は X）" }, { k: "ghost", name: "ゴーストノート ( )", tip: "ごく小さく弾く音（TAB はかっこ付き）" }];
 const LINK_ARTS = ["sl", "hp"];
 function noteCopy(n) { const o = { s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 }; if (n.art && n.art.length) o.art = n.art.slice(); return o; }
 const hasArt = (n, k) => !!(n && n.art && n.art.includes(k));
 const linkArt = n => n && n.art ? n.art.find(k => LINK_ARTS.includes(k)) : null;
 function toggleArt(n, k) { let a = (n.art || []).slice();
   if (a.includes(k)) a = a.filter(x => x !== k);
-  else { if (LINK_ARTS.includes(k)) a = a.filter(x => !LINK_ARTS.includes(x) && x !== "fall"); if (k === "fall") a = a.filter(x => !LINK_ARTS.includes(x)); a.push(k); }
+  else { if (LINK_ARTS.includes(k)) a = a.filter(x => !LINK_ARTS.includes(x) && x !== "fall"); if (k === "fall") a = a.filter(x => !LINK_ARTS.includes(x)); if (k === "dead") a = a.filter(x => x !== "ghost"); if (k === "ghost") a = a.filter(x => x !== "dead"); a.push(k); }
   if (a.length) n.art = a; else delete n.art; }
 function artButtons(box, getNote, onChange) { box.innerHTML = ""; const n = getNote();
   ARTS.forEach(A => { const b = document.createElement("button"); b.className = "btn" + (hasArt(n, A.k) ? " on" : ""); b.textContent = A.name; b.title = A.tip; b.disabled = !n;
@@ -1213,9 +1214,10 @@ function drawRow(r) {
       if (e.rest) { const n = new VF.StaveNote({ keys: ["d/3"], duration: d + "r", clef: "bass", align_center: !!e.full }); if (d.endsWith("d")) VF.Dot.buildAndAttach([n], { all: true });
         n.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); sn.push(n); const g = new VF.GhostNote({ duration: d }); tn.push(g); e.sn = n; continue; }
       const nt = tab.notes[e.i], sp = spell(nt.m, tab.key, alts, state);
-      const n = new VF.StaveNote({ keys: [sp.key], duration: d, clef: "bass", auto_stem: true });
-      if (sp.mark && !e.tieIn) n.addModifier(new VF.Accidental(sp.mark), 0);
-      const t = new VF.TabNote({ positions: [{ str: nt.str + 1, fret: e.tieIn ? `(${nt.fret})` : String(nt.fret) }], duration: d }, true);
+      const dead = hasArt(nt, "dead"), ghost = hasArt(nt, "ghost");
+      const n = new VF.StaveNote({ keys: [sp.key + (dead ? "/x2" : "")], duration: d, clef: "bass", auto_stem: true });
+      if (sp.mark && !e.tieIn && !dead) n.addModifier(new VF.Accidental(sp.mark), 0);
+      const t = new VF.TabNote({ positions: [{ str: nt.str + 1, fret: dead ? "X" : (e.tieIn || ghost) ? `(${nt.fret})` : String(nt.fret) }], duration: d }, true);
       t.setStemDirection(-1);
       if (d.endsWith("d")) { VF.Dot.buildAndAttach([n], { all: true }); VF.Dot.buildAndAttach([t], { all: true }); }
       n.setStyle({ fillStyle: th.fg, strokeStyle: th.fg }); t.setStyle({ fillStyle: th.fg, strokeStyle: th.fg });
@@ -1271,6 +1273,7 @@ function drawArts(svg, row, th) {
         path(`M${tx},${l.ty - 6} Q${(tx + tx2) / 2},${ty - 7} ${tx2},${(na ? na.ty : l.ty) - 6}`, 1.1); text((tx + tx2) / 2, ty - 7, up ? "H" : "P"); } }
     if (hasArt(n, "fall")) { path(`M${l.sx1 + 3},${l.sy} Q${l.sx1 + 14},${l.sy + 1} ${l.sx1 + 20},${l.sy + 14}`); path(`M${l.tx1 + 2},${l.ty} Q${l.tx1 + 12},${l.ty + 1} ${l.tx1 + 17},${l.ty + 10}`); }
     if (hasArt(n, "in")) { path(`M${f.sx0 - 18},${f.sy + 10} L${f.sx0 - 4},${f.sy + 1}`); path(`M${f.tx0 - 15},${f.ty + 8} L${f.tx0 - 2},${f.ty + 1}`); }
+    if (hasArt(n, "ghost")) { const sx0 = f.sx0 - 2, sx1 = f.sx1 + 2; path(`M${sx0},${f.sy - 6} Q${sx0 - 5},${f.sy} ${sx0},${f.sy + 6}`, 1.1); path(`M${sx1},${f.sy - 6} Q${sx1 + 5},${f.sy} ${sx1},${f.sy + 6}`, 1.1); }
     if (hasArt(n, "vib")) { const x1 = Math.max(l.tx1 + 14, (na ? Math.min(na.tx0 - 4, l.tx1 + 40) : l.tx1 + 30)); wave(f.tx0, x1, f.top - 9); }
   }
   svg.appendChild(g);
@@ -1424,6 +1427,7 @@ function tabText() {
     for (let b = r; b < Math.min(nBars, r + 4); b++) {
       for (let q = 0; q < bars[b].len; q++) { const s = bars[b].sb + q, nt = tab.notes.find(n => n.s === s);
         const cells = STR.map((_, i) => { let f = nt && nt.str === i ? String(nt.fret) : "";
+          if (f && hasArt(nt, "dead")) f = "x"; else if (f && hasArt(nt, "ghost")) f = "(" + f + ")";
           if (f && nt.art) { const nx = tab.notes[tab.notes.indexOf(nt) + 1], up = nx && nx.m > nt.m, lk = linkArt(nt);
             if (hasArt(nt, "in")) f = "/" + f; if (hasArt(nt, "vib")) f += "~";
             if (lk === "sl" && nx) f += up ? "/" : "\\"; else if (lk === "hp" && nx) f += up ? "h" : "p"; else if (hasArt(nt, "fall")) f += "\\"; }
@@ -1526,8 +1530,9 @@ function rollDraw() {
   const gi = Math.floor(timeToSlot(now()));
   for (const n of tab.notes) { if (n.s + n.len < g0 || n.s > g1) continue; const x = rollX(n.s), w = Math.max(3, n.len * roll.cw - 1), y = rollY(n.m);
     const on = playing && gi >= n.s && gi < n.s + n.len, isSel = roll.sel === n;
-    c.fillStyle = isSel ? acc : bass; c.globalAlpha = on || isSel ? 1 : 0.85; c.fillRect(Math.max(RK, x), y + 1, x + w - Math.max(RK, x), roll.rh - 2); c.globalAlpha = 1;
+    c.fillStyle = isSel ? acc : bass; c.globalAlpha = (on || isSel ? 1 : 0.85) * (hasArt(n, "ghost") ? 0.45 : 1); c.fillRect(Math.max(RK, x), y + 1, x + w - Math.max(RK, x), roll.rh - 2); c.globalAlpha = 1;
     if (on && !isSel) { c.strokeStyle = C.fg; c.lineWidth = 1.5; c.strokeRect(x + 0.5, y + 1.5, w - 1, roll.rh - 3); }
+    if (hasArt(n, "dead") && x + 6 > RK) { const cx = Math.max(RK + 4, x + 5), r2 = Math.min(4, roll.rh / 2 - 1); c.strokeStyle = C.fg; c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx - r2, y + roll.rh / 2 - r2); c.lineTo(cx + r2, y + roll.rh / 2 + r2); c.moveTo(cx + r2, y + roll.rh / 2 - r2); c.lineTo(cx - r2, y + roll.rh / 2 + r2); c.stroke(); }
     if (n.art) { const nx = tab.notes[tab.notes.indexOf(n) + 1], lk = linkArt(n), cy = y + roll.rh / 2, ex = x + w;
       c.strokeStyle = C.fg; c.fillStyle = C.fg; c.lineWidth = 1.5; c.beginPath();
       if (lk && nx) { const nxx = rollX(nx.s), ny = rollY(nx.m) + roll.rh / 2;
@@ -1538,7 +1543,7 @@ function rollDraw() {
       if (hasArt(n, "vib")) { for (let xx = Math.max(RK, x), k = 0; xx < ex - 2; xx += 4, k++) { if (!k) c.moveTo(xx, y - 3); c.quadraticCurveTo(xx + 2, y - 3 + (k % 2 ? 2.5 : -2.5), xx + 4, y - 3); } }
       c.stroke();
       if (lk === "hp" && nx) { c.font = "700 10px sans-serif"; c.fillText(nx.m > n.m ? "H" : "P", (x + rollX(nx.s)) / 2 + 2, Math.min(y, rollY(nx.m)) - 9); } }
-    if (w > 14 && x > RK && n.str != null) { c.fillStyle = isSel ? col("--accent-fg") : "#fff"; c.font = "10px " + (col("--mono") || "monospace"); c.fillText(w > 40 ? STR[n.str].n + "弦" + n.fret : String(n.fret), x + 2, y + roll.rh / 2 + 0.5); } }
+    if (w > 14 && x > RK && n.str != null && !hasArt(n, "dead")) { c.fillStyle = isSel ? col("--accent-fg") : "#fff"; c.font = "10px " + (col("--mono") || "monospace"); c.fillText(w > 40 ? STR[n.str].n + "弦" + n.fret : String(n.fret), x + 2, y + roll.rh / 2 + 0.5); } }
   // playhead
   const pg = roll.drag && roll.drag.kind === "seek" ? roll.drag.g : timeToSlot(now()), px = rollX(pg);
   if (px >= RK) { c.fillStyle = acc; c.fillRect(Math.round(px) - 1, 0, 2, roll.vh); c.beginPath(); c.moveTo(px - 6, 0); c.lineTo(px + 6, 0); c.lineTo(px, 8); c.closePath(); c.fill(); }
