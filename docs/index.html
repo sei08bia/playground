@@ -240,7 +240,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
     <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
   <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
-  <span class="ver">版 37</span>
+  <span class="ver">版 38</span>
   <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
 </div></header>
 <div class="wrap">
@@ -255,8 +255,8 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <div class="bar"><i id="jobbar"></i></div>
       <div class="status" id="jobstatus"></div>
     </div>
-    <details class="more"><summary>分け方の設定</summary>
-    <label class="follow"><input type="checkbox" id="usegpu" checked> GPU を使う（使えるパソコンなら速くなります。最初に CPU と答え合わせして、合わないときは自動で使いません）</label>
+    <details class="more"><summary>分け方について</summary>
+    <p class="note">GPU が使えるパソコンでは自動で GPU を使って速く分けます（最初に CPU と答え合わせして、合わないときは CPU だけで分けます）。分けたあと、続けてコーラスも自動で分けます。</p>
     <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
     </details>
   </div>
@@ -264,7 +264,6 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   <div class="panel" id="p-song">
     <label class="lab" for="song">曲をえらぶ</label>
     <div class="songrow"><select id="song"></select><button class="del" id="del" hidden>削除</button></div>
-    <button class="btn" id="chorusbtn" hidden>コーラスを分ける（ボーカルをメインとコーラスに）</button>
     <div class="transport">
       <button class="play" id="play" aria-label="再生" disabled>▶</button>
       <div class="seek">
@@ -407,7 +406,6 @@ function gainFor(k){
 function apply(){
   const hasCh=!!buffers.chorus; document.querySelectorAll(".needchorus").forEach(b=>b.hidden=!hasCh);
   const vl=document.querySelector("#row-vocals .name span:last-child"); if(vl) vl.firstChild.textContent=hasCh?"メインボーカル":"ボーカル";
-  if($("chorusbtn")) $("chorusbtn").hidden=!buffers.vocals||hasCh;
   PARTS.forEach(p=>{
     const k=p.k,s=state[k],g=gainFor(k);
     $("v-"+k).value=s.vol; $("t-"+k).textContent=s.vol+"%";
@@ -516,6 +514,8 @@ async function loadSong(i){const s=songs[i]; if(!s) return; curSongId=s.id; $("d
     await Promise.all(PARTS.map(async p=>{try{b[p.k]=await decode(await fetch(`${s.dir}/${p.k}.mp3`).then(r=>{if(!r.ok) throw r.status;return r.arrayBuffer()}))}catch(e){}}));
   }
   setBuffers(b,s.title);
+  // songs saved before the chorus split existed: split them now (once; the result is saved)
+  if(s.saved && b.vocals && !b.chorus && curSongId===s.id && !$("drop").classList.contains("busy")) splitChorus();
 }
 $("song").addEventListener("change",e=>loadSong(+e.target.value));
 $("del").addEventListener("click",async()=>{const s=songs[+$("song").value]; if(!s?.saved) return;
@@ -621,10 +621,10 @@ async function runPool(opt){
     cpus.forEach(feed);
   });
 }
-function useGpu(){ return $("usegpu") ? $("usegpu").checked : true }
+function useGpu(){ return true }
 async function splitChorus(){
   const v=buffers.vocals; if(!v||buffers.chorus) return;
-  cancelFlag=false; $("chorusbtn").disabled=true; $("drop").classList.add("busy");
+  cancelFlag=false; $("drop").classList.add("busy");
   const title=($("status").textContent||"").replace(/（.*$/,"")||"この曲";
   try{
     job(title,"コーラス用の AI を準備中…（初回だけ約50MBを読みこみます）",0);
@@ -651,9 +651,7 @@ async function splitChorus(){
         const toI16=b=>{const n=b.length,a=new Int16Array(2*n); for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch); for(let i=0;i<n;i++) a[ch*n+i]=Math.max(-1,Math.min(1,d[i]))*32767} return a};
         rec.stems.vocals=toI16(lead); rec.stems.chorus=toI16(back); await dbPut(rec); $("jobstatus").textContent+="（この端末にも保存しました）"; } }catch(e){console.warn(e)}
   }catch(e){ console.error(e); endJob(); job(title,"コーラスを分けられませんでした: "+e.message,0) }
-  finally{ $("chorusbtn").disabled=false; }
 }
-$("chorusbtn").addEventListener("click",splitChorus);
 // ---- new-version notice (web-site version; GitHub Pages lets browsers reuse an old page for ~10 minutes) ----
 (()=>{ if(!window.STEM_SITE) return; const mine=+((document.querySelector(".ver").textContent.match(/版 (\d+)/)||[])[1]||0);
   const check=()=>fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"}).then(r=>r.text()).then(t=>{const v=+((t.match(/版 (\d+)/)||[])[1]||0); if(v>mine) $("newver").hidden=false}).catch(()=>{});
@@ -743,7 +741,7 @@ $("bkbtn").addEventListener("click", bkSave);
 $("bkload").addEventListener("click", () => $("bkfile").click());
 $("bkfile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) bkLoad(f); });
 
-(()=>{try{const v=localStorage.getItem("mixer-usegpu"); if(v!==null) $("usegpu").checked=v==="1"}catch(e){} $("usegpu").addEventListener("change",e=>{try{localStorage.setItem("mixer-usegpu",e.target.checked?"1":"0")}catch(_){}})})();
+
 const drop=$("drop");
 drop.addEventListener("click",()=>$("files").click());
 drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("files").click()}});
