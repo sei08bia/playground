@@ -117,6 +117,8 @@ body.rolling #gridbtns,body.rolling #tabstatus,body.rolling #tabstrings,body.rol
 #rollbox .tabbtns{flex-wrap:wrap;align-items:center}
 #r-sel{font-size:12px;min-width:0;flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rollhint{margin:0}
+.artbtns{display:flex;flex-wrap:wrap;gap:6px}
+.rollarts .btn{min-height:30px;padding:3px 9px;font-size:12.5px}
 #rollstatus:empty{display:none}
 .rollhint{font-size:12px;color:var(--muted);margin:0}
 .rollsel{font-family:var(--mono);font-size:13px;min-width:9em}
@@ -248,7 +250,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
     <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
   <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
-  <span class="ver">版 39</span>
+  <span class="ver">版 40</span>
   <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
 </div></header>
 <div class="wrap">
@@ -355,6 +357,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
         <button class="btn" id="r-close" aria-label="ピアノロールを閉じる">✕ 閉じる</button>
       </div>
       <div class="rollwrap" id="rollwrap"><div id="rollspace" style="height:1px"></div><canvas id="rollcv"></canvas></div>
+      <div class="tabbtns rollarts"><span class="shlab" style="width:auto">奏法</span><span class="artbtns" id="r-arts"></span></div>
       <p class="rollhint" id="rollhint" hidden>いちばん上の小節番号の帯をタップ（ドラッグ）→ 再生位置をそこに動かす（止まっているときは動かすだけ、再生中はそこから続ける） ／ 空いた所をタップ → 音を足す ／ 音をドラッグ → 高さ・位置を動かす ／ 音の右はしをドラッグ → 長さ ／ 音をダブルタップ → 消す ／ 空いた所をドラッグ → 横にスクロール。直すと TAB の押さえ方は自動で付け直します。<br>キーボード: ↑↓ 半音、Shift+↑↓ オクターブ、←→ 16分ずらす、Shift+←→ 長さ、Delete 消す、Ctrl+Z 元に戻す</p>
       <div class="status" id="rollstatus"></div>
     </div>
@@ -371,6 +374,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
         <button class="btn" id="sh-down">− 半音</button><button class="btn" id="sh-up">＋ 半音</button>
         <button class="btn" id="sh-o-down">1オクターブ下</button><button class="btn" id="sh-o-up">1オクターブ上</button></div>
       <div class="shrow"><span class="shlab">長さ</span><button class="btn" id="sh-short">短く</button><button class="btn" id="sh-long">長く</button></div>
+      <div class="shrow"><span class="shlab">奏法</span><span class="artbtns" id="sh-arts"></span></div>
       <div class="shrow">
         <button class="btn" id="sh-hear">TAB の音を鳴らす</button>
         <button class="btn" id="sh-play">ここから再生</button>
@@ -714,7 +718,7 @@ async function bkSave() {
       const bl = await bkEncode(L, R, sr, f => st.textContent = `ファイルにしています… ${Math.round((i + f) / keys.length * 100)}%`); parts.push({ k: keys[i], bytes: bl.size }); blobs.push(bl); }
     let t = tab; if (!t && curSongId) t = await loadTab(curSongId);
     const tclean = t ? { beats: t.beats, shift: t.shift || 0, downs: t.downs || null, meter: t.meter || 0, five: !!t.five, fv: t.fv || 0, manual: !!t.manual,
-      cont: t.cont ? { fps: t.cont.fps, m: Array.from(t.cont.m), a: Array.from(t.cont.a) } : null, notes: t.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) } : null;
+      cont: t.cont ? { fps: t.cont.fps, m: Array.from(t.cont.m), a: Array.from(t.cont.a) } : null, notes: t.notes.map(noteCopy) } : null;
     const title = ($("status").textContent || "song").replace(/（.*$/, "").trim() || "song";
     const head = new TextEncoder().encode(JSON.stringify({ v: 1, title, sr, len, cal: cb.size, parts, tab: tclean })), hl = new Uint8Array(4); new DataView(hl.buffer).setUint32(0, head.length, true);
     const file = new Blob([BK_MAGIC, hl, head, ...blobs], { type: "application/octet-stream" }), name = title.replace(/[\\/:*?"<>|]/g, "") + ".stems";
@@ -996,6 +1000,20 @@ function mapDowns(oldBeats, newBeats) { // keep bar lines at the same times
 // ---------- fret choice ----------
 // 押さえ方: 左手の位置 p（人差し指のフレット）を状態にして、指4本で届く範囲で弾き、
 // 速いフレーズほど手の移動を高くつける動的計画法
+// playing techniques on a note (n.art = list of codes); "sl"/"hp" connect the note to the next one
+const ARTS = [{ k: "sl", name: "スライド", tip: "次の音へすべらせる（グリッサンド）" }, { k: "hp", name: "ハンマリング・プリング", tip: "次の音を左手だけで鳴らす（上がるとハンマリング H、下がるとプリング P）" },
+  { k: "in", name: "スライドイン", tip: "下からすべりこんで入る" }, { k: "fall", name: "フォール", tip: "音の終わりで下へすべり落とす" }, { k: "vib", name: "ビブラート", tip: "音をゆらす" }];
+const LINK_ARTS = ["sl", "hp"];
+function noteCopy(n) { const o = { s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 }; if (n.art && n.art.length) o.art = n.art.slice(); return o; }
+const hasArt = (n, k) => !!(n && n.art && n.art.includes(k));
+const linkArt = n => n && n.art ? n.art.find(k => LINK_ARTS.includes(k)) : null;
+function toggleArt(n, k) { let a = (n.art || []).slice();
+  if (a.includes(k)) a = a.filter(x => x !== k);
+  else { if (LINK_ARTS.includes(k)) a = a.filter(x => !LINK_ARTS.includes(x) && x !== "fall"); if (k === "fall") a = a.filter(x => !LINK_ARTS.includes(x)); a.push(k); }
+  if (a.length) n.art = a; else delete n.art; }
+function artButtons(box, getNote, onChange) { box.innerHTML = ""; const n = getNote();
+  ARTS.forEach(A => { const b = document.createElement("button"); b.className = "btn" + (hasArt(n, A.k) ? " on" : ""); b.textContent = A.name; b.title = A.tip; b.disabled = !n;
+    b.onclick = () => { const nn = getNote(); if (!nn) return; onChange(() => toggleArt(nn, A.k)); }; box.appendChild(b); }); }
 const FINGER_VER = 28; // bump when the fingering rules change: saved TABs without manual edits are re-fingered on open
 function assignFrets(notes) {
   const n = notes.length; if (!n) return;
@@ -1028,6 +1046,7 @@ function assignFrets(notes) {
         if (dm > 0 && dm <= 2) { v += c.i === q.i ? -0.3 : (nh === ph ? 0.05 : 0.35); if (c.f === 0 && q.f > 0) v += 0.6; } // no open string in the middle of a fretted run // stepwise lines stay on one string (4→5→6)
         if (dm === 12 && ds === 2 && Math.abs(c.f - q.f) === 2) v -= 1.0; // standard octave shape (E4→D6)
         if (dm === 0) v += c.i === q.i ? -0.3 : 0.5; // a repeated note stays where it is
+        if (linkArt(notes[k - 1])) v += c.i === q.i && c.f > 0 ? -0.8 : 2; // slides and hammer-ons / pull-offs are played on one string
         if (k >= 2 && c.i === q.i && back[k - 1][j] >= 0) { const r = states[k - 2][back[k - 1][j]], d1 = notes[k - 1].m - notes[k - 2].m, d2 = notes[k].m - notes[k - 1].m;
           if (r && r.i === q.i && d1 && d2 && Math.sign(d1) === Math.sign(d2) && Math.abs(d1) <= 2 && Math.abs(d2) <= 2) v -= 1.2; } // keep a 3-note run (4→5→6) on its string
         if (v < best) { best = v; bj = j; bh = nh; } });
@@ -1076,7 +1095,7 @@ async function buildTab() {
 }
 
 // ---------- save ----------
-async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, meter: tab.meter || 0, five: !!tab.five, fv: tab.fv || 0, manual: !!tab.manual, cont: tab.cont || null, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
+async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, meter: tab.meter || 0, five: !!tab.five, fv: tab.fv || 0, manual: !!tab.manual, cont: tab.cont || null, notes: tab.notes.map(noteCopy) };
   t.objectStore("tabs").put({ id: curSongId, tab: clean }); } catch (e) { console.warn("save failed", e); } }
 async function loadTab(id) { try { const d = await Promise.race([idb(), new Promise((_, j) => setTimeout(() => j(0), 3000))]); return await new Promise(res => { const q = d.transaction("tabs").objectStore("tabs").get(id); q.onsuccess = () => res(q.result && q.result.tab); q.onerror = () => res(null); }); } catch (e) { return null; } }
 function tabSaveAs(id) { curSongId = id; saveTab(); }
@@ -1172,7 +1191,7 @@ function drawTab() {
 }
 function drawRow(r) {
   const VF = Vex.Flow, row = tabRows[r], L = tabLayout, W = L.W, th = vfTheme;
-  row.drawn = true; row.div.querySelectorAll("svg").forEach(s => s.remove()); row.xs = []; row.bars = [];
+  row.drawn = true; row.div.querySelectorAll("svg").forEach(s => s.remove()); row.xs = []; row.bars = []; row.art = {};
   const rend = new VF.Renderer(row.div, VF.Renderer.Backends.SVG); rend.resize(W, rowH());
   const ctx = rend.getContext(); ctx.setFillStyle(th.fg); ctx.setStrokeStyle(th.fg);
   if (ctx.background_attributes) ctx.background_attributes.fill = th.bg;
@@ -1223,10 +1242,39 @@ function drawRow(r) {
       if (!e.rest) { const tel = e.tn.getSVGElement && e.tn.getSVGElement(); const nt = tab.notes[e.i];
         [el, tel].forEach(g => { if (g) { g.classList.add("vn"); g.dataset.i = e.i; nt._els.push(g); if (e.i === sel) g.classList.add("sel"); } }); }
       else if (el) { el.classList.add("vr"); } }
+    for (const e of ev) if (!e.rest && e.sn && e.tn) { // where each note is drawn, for the technique marks
+      const hd = e.sn.getSVGElement && e.sn.getSVGElement(), nh = hd && hd.querySelector(".vf-notehead"), tx = e.tn.getSVGElement && e.tn.getSVGElement(), tt = tx && tx.querySelector("text");
+      let sb = null, tb = null; try { sb = nh && nh.getBBox(); tb = tt && tt.getBBox(); } catch (_) { }
+      const nt = tab.notes[e.i], p = { sx0: sb ? sb.x : e.sn.getAbsoluteX(), sx1: sb ? sb.x + sb.width : e.sn.getAbsoluteX() + 10, sy: e.sn.getYs()[0],
+        tx0: tb ? tb.x - 1 : e.tn.getAbsoluteX(), tx1: tb ? tb.x + tb.width + 1 : e.tn.getAbsoluteX() + 8, ty: ts.getYForLine(nt.str), top: ts.getYForLine(0), stTop: st.getYForLine(0), ex: x + w - 6 };
+      const a = row.art[e.i] || (row.art[e.i] = {}); if (!e.tieIn || !a.first) a.first = p; a.last = p; }
     row.bars.push({ x0: x, x1: endX, bs, ts, ev });
     row.xs.push({ s: bs + blen, x: endX - 4, end: true });
     x = endX;
   }
+  drawArts(svg, row, th);
+}
+function drawArts(svg, row, th) {
+  const NS = "http://www.w3.org/2000/svg", g = document.createElementNS(NS, "g"); g.setAttribute("class", "arts");
+  const path = (d, w = 1.4) => { const e = document.createElementNS(NS, "path"); e.setAttribute("d", d); e.setAttribute("fill", "none"); e.setAttribute("stroke", th.fg); e.setAttribute("stroke-width", w); e.setAttribute("stroke-linecap", "round"); g.appendChild(e); };
+  const text = (x, y, t) => { const e = document.createElementNS(NS, "text"); e.setAttribute("x", x); e.setAttribute("y", y); e.setAttribute("text-anchor", "middle"); e.setAttribute("font-size", "10"); e.setAttribute("font-family", "sans-serif"); e.setAttribute("font-weight", "700"); e.setAttribute("fill", th.fg); e.textContent = t; g.appendChild(e); };
+  const wave = (x0, x1, y) => { let d = `M${x0},${y}`; for (let x = x0, k = 0; x < x1; x += 4, k++) d += ` Q${x + 2},${y + (k % 2 ? 3 : -3)} ${Math.min(x1, x + 4)},${y}`; path(d, 1.2); };
+  for (const [i, a] of Object.entries(row.art)) { const n = tab.notes[i]; if (!n || !n.art) continue; const f = a.first, l = a.last;
+    const nx = tab.notes[+i + 1], na = nx && row.art[+i + 1] && row.art[+i + 1].first, lk = linkArt(n);
+    if (lk && nx) { const up = nx.m > n.m;
+      if (lk === "sl") { // straight line between the notes; to the edge of the row when the next note is on the next row
+        const sx = l.sx1 + 3, sx2 = na ? na.sx0 - 3 : l.ex, sy2 = na ? na.sy : l.sy + (up ? -6 : 6); path(`M${sx},${l.sy} L${sx2},${sy2}`);
+        const tx = l.tx1 + 2, tx2 = na ? na.tx0 - 2 : l.ex; path(`M${tx},${l.ty + (up ? 3 : -3)} L${tx2},${(na ? na.ty : l.ty) + (up ? -3 : 3)}`); }
+      else { // hammer-on / pull-off: an arc and H / P
+        const sx2 = na ? (na.sx0 + na.sx1) / 2 : l.ex, sx = (l.sx0 + l.sx1) / 2, sy = Math.min(l.sy, na ? na.sy : l.sy) - 8;
+        path(`M${sx},${l.sy - 6} Q${(sx + sx2) / 2},${sy - 8} ${sx2},${(na ? na.sy : l.sy) - 6}`, 1.1);
+        const tx = (l.tx0 + l.tx1) / 2, tx2 = na ? (na.tx0 + na.tx1) / 2 : l.ex, ty = Math.min(l.ty, na ? na.ty : l.ty) - 7;
+        path(`M${tx},${l.ty - 6} Q${(tx + tx2) / 2},${ty - 7} ${tx2},${(na ? na.ty : l.ty) - 6}`, 1.1); text((tx + tx2) / 2, ty - 7, up ? "H" : "P"); } }
+    if (hasArt(n, "fall")) { path(`M${l.sx1 + 3},${l.sy} Q${l.sx1 + 14},${l.sy + 1} ${l.sx1 + 20},${l.sy + 14}`); path(`M${l.tx1 + 2},${l.ty} Q${l.tx1 + 12},${l.ty + 1} ${l.tx1 + 17},${l.ty + 10}`); }
+    if (hasArt(n, "in")) { path(`M${f.sx0 - 18},${f.sy + 10} L${f.sx0 - 4},${f.sy + 1}`); path(`M${f.tx0 - 15},${f.ty + 8} L${f.tx0 - 2},${f.ty + 1}`); }
+    if (hasArt(n, "vib")) { const x1 = Math.max(l.tx1 + 14, (na ? Math.min(na.tx0 - 4, l.tx1 + 40) : l.tx1 + 30)); wave(f.tx0, x1, f.top - 9); }
+  }
+  svg.appendChild(g);
 }
 function slotX(row, g) {
   const xs = row.xs; if (!xs.length) return null;
@@ -1284,6 +1332,7 @@ function updateSheet() {
     b.textContent = s.n; b.disabled = f < 0 || f > 24; b.title = f >= 0 ? `${s.n}弦 ${f}フレット` : "";
     b.onclick = () => { nt.str = i; nt.fret = f; commit(); }; box.appendChild(b); });
   $("sh-loop").classList.toggle("on", !!loop && loop.bar === bar);
+  artButtons($("sh-arts"), () => tab.notes[sel], fn => { fn(); commit(); });
 }
 function commit() { if (tab) tab.manual = true; saveTab(); const keep = sel; drawTab(); sel = keep; refreshSel(); updateSheet(); }
 function setPitch(m) { const nt = tab.notes[sel]; if (m < STR[STR.length - 1].m || m > 43 + 24) return;
@@ -1375,7 +1424,12 @@ function tabText() {
     const rows = STR.map(s => s.n + "|");
     for (let b = r; b < Math.min(nBars, r + 4); b++) {
       for (let q = 0; q < bars[b].len; q++) { const s = bars[b].sb + q, nt = tab.notes.find(n => n.s === s);
-        STR.forEach((_, i) => { const f = nt && nt.str === i ? String(nt.fret) : ""; rows[i] += (f + "--").slice(0, 2); }); }
+        const cells = STR.map((_, i) => { let f = nt && nt.str === i ? String(nt.fret) : "";
+          if (f && nt.art) { const nx = tab.notes[tab.notes.indexOf(nt) + 1], up = nx && nx.m > nt.m, lk = linkArt(nt);
+            if (hasArt(nt, "in")) f = "/" + f; if (hasArt(nt, "vib")) f += "~";
+            if (lk === "sl" && nx) f += up ? "/" : "\\"; else if (lk === "hp" && nx) f += up ? "h" : "p"; else if (hasArt(nt, "fall")) f += "\\"; }
+          return f; });
+        const wd = Math.max(2, ...cells.map(f => f.length + (f.length > 1 ? 0 : 1))); cells.forEach((f, i) => rows[i] += f.padEnd(wd, "-")); }
       STR.forEach((_, i) => rows[i] += "|");
     }
     lines.push(`(${r + 1}小節目〜 ${bars.slice(r, r + 4).map(b => b.n + "/4").join(" ")})`, ...rows, "");
@@ -1475,6 +1529,16 @@ function rollDraw() {
     const on = playing && gi >= n.s && gi < n.s + n.len, isSel = roll.sel === n;
     c.fillStyle = isSel ? acc : bass; c.globalAlpha = on || isSel ? 1 : 0.85; c.fillRect(Math.max(RK, x), y + 1, x + w - Math.max(RK, x), roll.rh - 2); c.globalAlpha = 1;
     if (on && !isSel) { c.strokeStyle = C.fg; c.lineWidth = 1.5; c.strokeRect(x + 0.5, y + 1.5, w - 1, roll.rh - 3); }
+    if (n.art) { const nx = tab.notes[tab.notes.indexOf(n) + 1], lk = linkArt(n), cy = y + roll.rh / 2, ex = x + w;
+      c.strokeStyle = C.fg; c.fillStyle = C.fg; c.lineWidth = 1.5; c.beginPath();
+      if (lk && nx) { const nxx = rollX(nx.s), ny = rollY(nx.m) + roll.rh / 2;
+        if (lk === "sl") { c.moveTo(ex, cy); c.lineTo(nxx, ny); }
+        else { const top = Math.min(y, rollY(nx.m)) - 5; c.moveTo(x + w / 2, y); c.quadraticCurveTo((x + w / 2 + nxx + 4) / 2, top - 6, nxx + 4, rollY(nx.m)); } }
+      if (hasArt(n, "fall")) { c.moveTo(ex, cy); c.quadraticCurveTo(ex + 8, cy, ex + 12, cy + 3 * roll.rh); }
+      if (hasArt(n, "in")) { c.moveTo(Math.max(RK, x - 12), cy + 3 * roll.rh); c.lineTo(x, cy); }
+      if (hasArt(n, "vib")) { for (let xx = Math.max(RK, x), k = 0; xx < ex - 2; xx += 4, k++) { if (!k) c.moveTo(xx, y - 3); c.quadraticCurveTo(xx + 2, y - 3 + (k % 2 ? 2.5 : -2.5), xx + 4, y - 3); } }
+      c.stroke();
+      if (lk === "hp" && nx) { c.font = "700 10px sans-serif"; c.fillText(nx.m > n.m ? "H" : "P", (x + rollX(nx.s)) / 2 + 2, Math.min(y, rollY(nx.m)) - 9); } }
     if (w > 14 && x > RK && n.str != null) { c.fillStyle = isSel ? col("--accent-fg") : "#fff"; c.font = "10px " + (col("--mono") || "monospace"); c.fillText(w > 40 ? STR[n.str].n + "弦" + n.fret : String(n.fret), x + 2, y + roll.rh / 2 + 0.5); } }
   // playhead
   const pg = roll.drag && roll.drag.kind === "seek" ? roll.drag.g : timeToSlot(now()), px = rollX(pg);
@@ -1500,7 +1564,7 @@ function rollHit(ev) {
   for (const n of tab.notes) { if (n.m !== m) continue; if (g >= n.s && g < n.s + n.len) { note = n; const xr = RK + (n.s + n.len) * roll.cw - $("rollwrap").scrollLeft; edge = xr - x < Math.min(10, n.len * roll.cw * 0.4); } }
   return { x, y, g, m, note, edge };
 }
-function rollSnap() { return tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })); }
+function rollSnap() { return tab.notes.map(noteCopy); }
 function rollPush() { roll.undo.push(rollSnap()); if (roll.undo.length > 100) roll.undo.shift(); $("r-undo").disabled = false; }
 let rollCommitT = 0;
 function rollCommit(keepSel) {
@@ -1514,7 +1578,8 @@ function rollCommit(keepSel) {
   clearTimeout(rollCommitT); rollCommitT = setTimeout(() => { const keep = sel; drawTab(); sel = keep; refreshSel(); }, 250);
 }
 function rollSelInfo() {
-  const n = roll && roll.sel; $("r-hear").disabled = $("r-del").disabled = !n;
+  const n = roll && roll.sel;
+  artButtons($("r-arts"), () => roll && roll.sel, fn => { rollPush(); fn(); rollCommit(roll.sel); }); $("r-hear").disabled = $("r-del").disabled = !n;
   $("r-sel").textContent = n ? `${NOTE_NAMES[((n.m % 12) + 12) % 12]}${Math.floor(n.m / 12) - 1}・${n.str != null ? STR[n.str].n + "弦 " + n.fret + "フレット" : ""}・${barAt(barList(), n.s) + 1}小節` : "";
 }
 let rollLastTap = { t: 0, n: null }, rollLen = 2;
