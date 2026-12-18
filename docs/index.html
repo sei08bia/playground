@@ -240,7 +240,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   <div class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26"><g stroke-linecap="round" stroke-width="3">
     <path d="M4 5h12" stroke="#f06b9b"/><path d="M4 10h18" stroke="#f39a45"/><path d="M4 15h9" stroke="#5cc285"/><path d="M4 20h15" stroke="#5cb8e0"/></g></svg></div>
   <div class="brand"><h1>パート別ミキサー</h1><p>曲を入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他に分けて、それぞれの音量を変えられます。ベースの TAB 譜も作れます。</p></div>
-  <span class="ver">版 36</span>
+  <span class="ver">版 37</span>
   <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
 </div></header>
 <div class="wrap">
@@ -256,7 +256,6 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <div class="status" id="jobstatus"></div>
     </div>
     <details class="more"><summary>分け方の設定</summary>
-    <label class="follow"><input type="checkbox" id="autochorus" checked> 分けたあと、続けてコーラス（ハモリ・バックコーラス）も分ける</label>
     <label class="follow"><input type="checkbox" id="usegpu" checked> GPU を使う（使えるパソコンなら速くなります。最初に CPU と答え合わせして、合わないときは自動で使いません）</label>
     <p class="note">分ける作業はこの端末の中で行います。曲はどこにも送られません。4分の曲で、GPU が使えるパソコンなら数分、使えないと10〜30分ほどかかります（スマホはもっとかかるか、途中で止まることがあります）。分けた曲はこの端末に3曲まで保存され、次からすぐ聞けます。</p>
     </details>
@@ -577,7 +576,7 @@ async function separateFile(file){
       const all=(await dbAll()).sort((a,b)=>b.date-a.date); for(const x of all.slice(3)) await dbDel(x.id);
       await refreshList(id); $("jobstatus").textContent="できました。この端末に保存したので、次からは「曲をえらぶ」からすぐ聞けます。";
     }catch(e){$("jobstatus").textContent="できました（この端末への保存はできませんでした。ページを閉じると消えます）。"}
-    if($("autochorus").checked && buffers.vocals && !buffers.chorus && !cancelFlag) await splitChorus();
+    if(buffers.vocals && !buffers.chorus && !cancelFlag) await splitChorus();
   }catch(e){ console.error(e); endJob(); job(title,"分けられませんでした: "+e.message+"。ほかのファイルで試すか、パソコンで開いてみてください。",0) }
 }
 // ---- chorus split (UVR-MDX-NET KARA 2, MIT) ----
@@ -744,7 +743,6 @@ $("bkbtn").addEventListener("click", bkSave);
 $("bkload").addEventListener("click", () => $("bkfile").click());
 $("bkfile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) bkLoad(f); });
 
-(()=>{try{const v=localStorage.getItem("mixer-autochorus"); if(v!==null) $("autochorus").checked=v==="1"}catch(e){} $("autochorus").addEventListener("change",e=>{try{localStorage.setItem("mixer-autochorus",e.target.checked?"1":"0")}catch(_){}})})();
 (()=>{try{const v=localStorage.getItem("mixer-usegpu"); if(v!==null) $("usegpu").checked=v==="1"}catch(e){} $("usegpu").addEventListener("change",e=>{try{localStorage.setItem("mixer-usegpu",e.target.checked?"1":"0")}catch(_){}})})();
 const drop=$("drop");
 drop.addEventListener("click",()=>$("files").click());
