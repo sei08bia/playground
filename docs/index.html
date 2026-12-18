@@ -118,7 +118,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 33</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 34</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -173,6 +173,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
     <label class="lab" for="exportwhat">mp3 で保存</label>
     <div class="songrow"><select id="exportwhat"></select><button class="btn primary" id="exportbtn">ダウンロード</button></div>
     <div class="status" id="exportstatus"></div>
+    <label class="lab">曲ファイル（分けた音＋TAB をまとめて保存）</label>
+    <div class="songrow"><button class="btn primary" id="bkbtn">ファイルに保存</button><button class="btn" id="bkload">ファイルから読みこむ</button><input type="file" id="bkfile" accept=".stems" hidden></div>
+    <div class="status" id="bkstatus">保存しておけば、端末の保存が消えても、分け直さずにすぐ戻せます（4分の曲で約30MB・保存に1分ほど）。</div>
   </div>
 
   <div class="panel" id="tabpanel">
@@ -552,6 +555,63 @@ async function exportMp3(){
   $("exportbtn").disabled=false;
 }
 $("exportbtn").addEventListener("click",exportMp3);
+// ---- song file: all separated parts (mp3) + TAB in one .stems file (web-site version) ----
+const BK_MAGIC = "STEMS1\n";
+function bkEncode(L, R, sr, onp) { const enc = new lamejs.Mp3Encoder(2, sr, 160), out = [], blk = 1152, li = new Int16Array(blk), ri = new Int16Array(blk);
+  return (async () => { for (let i = 0; i < L.length; i += blk) { const m = Math.min(blk, L.length - i);
+      for (let j = 0; j < m; j++) { li[j] = Math.max(-1, Math.min(1, L[i + j])) * 32767; ri[j] = Math.max(-1, Math.min(1, R[i + j])) * 32767; }
+      const d = enc.encodeBuffer(li.subarray(0, m), ri.subarray(0, m)); if (d.length) out.push(new Uint8Array(d));
+      if ((i / blk) % 300 === 0) { onp(i / L.length); await new Promise(r => setTimeout(r, 0)); } }
+    const e = enc.flush(); if (e.length) out.push(new Uint8Array(e)); return new Blob(out); })(); }
+async function bkSave() {
+  const st = $("bkstatus"); if (!window.lamejs) { st.textContent = "mp3 の部品を読みこめませんでした。"; return; }
+  const keys = PARTS.map(p => p.k).filter(k => buffers[k]); if (!keys.length) return;
+  $("bkbtn").disabled = true;
+  try {
+    const sr = buffers[keys[0]].sampleRate, len = Math.max(...keys.map(k => buffers[k].length)), parts = [], blobs = [];
+    // calibration: a click at sample 0, so loading can cancel the mp3 delay exactly
+    const cal = new Float32Array(sr); cal[0] = 0.9; const cb = await bkEncode(cal, cal, sr, () => { }); blobs.push(cb);
+    for (let i = 0; i < keys.length; i++) { const b = buffers[keys[i]], L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L;
+      const bl = await bkEncode(L, R, sr, f => st.textContent = `ファイルにしています… ${Math.round((i + f) / keys.length * 100)}%`); parts.push({ k: keys[i], bytes: bl.size }); blobs.push(bl); }
+    let t = tab; if (!t && curSongId) t = await loadTab(curSongId);
+    const tclean = t ? { beats: t.beats, shift: t.shift || 0, downs: t.downs || null, meter: t.meter || 0, five: !!t.five, fv: t.fv || 0, manual: !!t.manual,
+      cont: t.cont ? { fps: t.cont.fps, m: Array.from(t.cont.m), a: Array.from(t.cont.a) } : null, notes: t.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) } : null;
+    const title = ($("status").textContent || "song").replace(/（.*$/, "").trim() || "song";
+    const head = new TextEncoder().encode(JSON.stringify({ v: 1, title, sr, len, cal: cb.size, parts, tab: tclean })), hl = new Uint8Array(4); new DataView(hl.buffer).setUint32(0, head.length, true);
+    const file = new Blob([BK_MAGIC, hl, head, ...blobs], { type: "application/octet-stream" }), name = title.replace(/[\\/:*?"<>|]/g, "") + ".stems";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 5000);
+    st.textContent = `保存しました: ${name}（${(file.size / 1e6).toFixed(1)}MB）。ダウンロードフォルダに入ります。`;
+  } catch (e) { console.error(e); st.textContent = "保存できませんでした: " + e.message; }
+  $("bkbtn").disabled = false;
+}
+async function bkLoad(f) {
+  const st = $("bkstatus"); $("bkload").disabled = true;
+  try {
+    const buf = await f.arrayBuffer(), u8 = new Uint8Array(buf), mg = new TextEncoder().encode(BK_MAGIC);
+    if (u8.length < mg.length + 4 || mg.some((x, i) => u8[i] !== x)) throw new Error("このツールで保存した曲ファイル（.stems）ではありません");
+    const hl = new DataView(buf, mg.length, 4).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(u8.subarray(mg.length + 4, mg.length + 4 + hl)));
+    let off = mg.length + 4 + hl; const take = n => { const b = buf.slice(off, off + n); off += n; return b; };
+    const dec = async ab => await new OfflineAudioContext(2, 1, h.sr).decodeAudioData(ab);
+    const cb = await dec(take(h.cal)), cd = cb.getChannelData(0); let delay = 0, mx = 0; for (let i = 0; i < Math.min(cd.length, h.sr / 2); i++) if (Math.abs(cd[i]) > mx) { mx = Math.abs(cd[i]); delay = i; }
+    const stems = {};
+    for (let i = 0; i < h.parts.length; i++) { st.textContent = `読みこんでいます… ${Math.round(i / h.parts.length * 100)}%`; await new Promise(r => setTimeout(r, 0));
+      const p = h.parts[i], b = await dec(take(p.bytes)), a = new Int16Array(2 * h.len);
+      for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(Math.min(ch, b.numberOfChannels - 1)); for (let j = 0; j < h.len; j++) { const x = d[j + delay] || 0; a[ch * h.len + j] = Math.max(-1, Math.min(1, x)) * 32767; } }
+      stems[p.k] = a; }
+    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (_) { }
+    const id = "s" + Date.now(); await dbPut({ id, title: h.title, date: Date.now(), sr: h.sr, stems });
+    if (h.tab) { const t = h.tab; if (t.cont) t.cont = { fps: t.cont.fps, m: Uint16Array.from(t.cont.m), a: Uint8Array.from(t.cont.a) };
+      const d = await idb(); await new Promise(res => { const tx = d.transaction("tabs", "readwrite"); tx.objectStore("tabs").put({ id, tab: t }); tx.oncomplete = res; tx.onerror = res; }); }
+    const all = (await dbAll()).sort((a, b) => b.date - a.date); for (const x of all.slice(3)) await dbDel(x.id);
+    await loadSong(await refreshList(id));
+    st.textContent = `「${h.title}」を読みこみました` + (h.tab ? "（TAB も戻しました）。" : "。");
+  } catch (e) { console.error(e); st.textContent = "読みこめませんでした: " + e.message; }
+  $("bkload").disabled = false;
+}
+$("bkbtn").addEventListener("click", bkSave);
+$("bkload").addEventListener("click", () => $("bkfile").click());
+$("bkfile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) bkLoad(f); });
+
 (()=>{try{const v=localStorage.getItem("mixer-autochorus"); if(v!==null) $("autochorus").checked=v==="1"}catch(e){} $("autochorus").addEventListener("change",e=>{try{localStorage.setItem("mixer-autochorus",e.target.checked?"1":"0")}catch(_){}})})();
 (()=>{try{const v=localStorage.getItem("mixer-usegpu"); if(v!==null) $("usegpu").checked=v==="1"}catch(e){} $("usegpu").addEventListener("change",e=>{try{localStorage.setItem("mixer-usegpu",e.target.checked?"1":"0")}catch(_){}})})();
 const drop=$("drop");
