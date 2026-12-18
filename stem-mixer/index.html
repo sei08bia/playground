@@ -106,12 +106,18 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .tapinfo{font-family:var(--mono);font-size:13px;color:var(--fg);flex:1;min-width:12em}
 .how{font-size:13px;color:var(--muted);margin:0;padding-left:1.2em}
 @media (max-width:480px){.strip{grid-template-columns:6.2em 1fr auto}.vol{display:none}}
+.rollbox{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.rollwrap{position:relative;overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.rollwrap canvas{position:sticky;left:0;display:block;touch-action:none;cursor:crosshair}
+.rollwrap canvas.grab{cursor:grabbing}
+.rollhint{font-size:12px;color:var(--muted);margin:0}
+.rollsel{font-family:var(--mono);font-size:13px;min-width:9em}
 </style>
 
 <div class="wrap">
   <div>
     <h1>パート別ミキサー</h1>
-    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 31</p>
+    <p class="sub" style="font-family:var(--mono);font-size:11px;opacity:.6">版 32</p>
     <div class="newver" id="newver" hidden>新しい版があります。<button class="btn primary" id="newverbtn">読み込み直す</button></div>
     <p class="sub">曲のファイルを入れると、ボーカル・ドラム・ベース・ギター・ピアノ・その他の6つに分けて、それぞれの音量を変えられます。</p>
   </div>
@@ -174,6 +180,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
       <button class="btn primary" id="tabmake">TAB を作る</button>
       <span class="seg" id="tabmode" hidden><button class="btn on" id="mode-play">タップで再生</button><button class="btn" id="mode-edit">タップで直す</button></span>
       <button class="btn" id="tabstrings" hidden>5弦にする</button>
+      <button class="btn" id="tabroll" hidden>ピアノロールで直す</button>
       <button class="btn" id="tabfinger" hidden>押さえ方を整え直す</button>
       <button class="btn" id="tabcopy" hidden>テキストでコピー</button>
       <button class="btn" id="tabredo" hidden>作りなおす</button>
@@ -193,6 +200,20 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
         <button class="btn primary" id="tapok" disabled>決定</button><button class="btn" id="tapreset">たたき直す</button><button class="btn" id="tapcancel">やめる</button></div>
     </div>
     <div class="status" id="tabstatus">分けたベースの音から、楽譜と TAB 譜の下書きを自動で作ります（E より低い音があれば5弦用）。</div>
+    <div class="rollbox" id="rollbox" hidden>
+      <div class="tabbtns">
+        <span class="shlab" style="width:auto">ピアノロール</span>
+        <button class="btn" id="r-zout" aria-label="縮小">−</button><button class="btn" id="r-zin" aria-label="拡大">＋</button>
+        <span class="rollsel" id="r-sel">音を選んでいません</span>
+        <button class="btn" id="r-hear" disabled>聞く</button><button class="btn" id="r-del" disabled>消す</button>
+        <button class="btn" id="r-undo" disabled>元に戻す</button>
+        <label class="follow"><input type="checkbox" id="r-cont" checked> ベースの線</label>
+        <button class="btn" id="r-close">閉じる</button>
+      </div>
+      <div class="rollwrap" id="rollwrap"><div id="rollspace" style="height:1px"></div><canvas id="rollcv"></canvas></div>
+      <p class="rollhint">空いた所をタップ → 音を足す ／ 音をドラッグ → 高さ・位置を動かす ／ 音の右はしをドラッグ → 長さ ／ 音をダブルタップ → 消す ／ 上の小節番号の帯をタップ → そこから再生 ／ 空いた所をドラッグ → 横にスクロール。直すと TAB の押さえ方は自動で付け直します。<br>キーボード: ↑↓ 半音、Shift+↑↓ オクターブ、←→ 16分ずらす、Shift+←→ 長さ、Delete 消す、Ctrl+Z 元に戻す</p>
+      <div class="status" id="rollstatus"></div>
+    </div>
     <div id="tabview"></div>
     <textarea id="tabtext" readonly hidden></textarea>
     <p class="note" id="tabnote" hidden>自動で作った下書きです。音符や TAB の数字をタップすると、弦・フレットの変更、削除、その音の確認、小節のくり返しができます。休符をタップすると、そこに音を足せます（TAB の線の上の休符の位置をタップすると、その弦に足せます）。直した内容はこの端末に保存されます。</p>
@@ -597,6 +618,14 @@ async function detectPitch(x, sr, hop, onp) {
 
 // ---------- notes ----------
 let NOTE_THR = 0.1, NOTE_REL = 0.15, NOTE_AP = 0.3;
+// the detected bass pitch, kept small (every 2nd frame) so the piano roll can show where the bass really is
+function makeContour(p, fps) {
+  const n = p.f0.length, srt = Array.from(p.rms).filter(r => r > 1e-4).sort((a, b) => a - b), loud = srt.length ? srt[Math.floor(srt.length * 0.95)] : 1;
+  const k = Math.floor(n / 2), m = new Uint16Array(k), a = new Uint8Array(k);
+  for (let i = 0; i < k; i++) { const t = 2 * i, r = Math.max(p.rms[t], p.rms[t + 1] || 0);
+    if (r > loud * 0.06 && p.ap[t] < 0.35 && p.f0[t] > 20) { m[i] = Math.round((69 + 12 * Math.log2(p.f0[t] / 440)) * 100); a[i] = Math.min(255, Math.round(255 * r / loud)); } }
+  return { fps: fps / 2, m, a };
+}
 function makeNotes(p, frameSec) {
   const n = p.f0.length; let mx = 0; for (const r of p.rms) mx = Math.max(mx, r);
   // loudness bar: relative to the bass's typical loud level, so faint leakage from other parts is ignored
@@ -820,14 +849,14 @@ async function buildTab() {
     stage = "ベースの音の変換"; const bx = await renderMono(buffers.bass, sr);
     stage = "音の高さの検出";
     const p = await detectPitch(bx, sr, hop, f => st.textContent = `ベースの音を調べています… ${Math.round(f * 100)}%`);
-    let raw = makeNotes(p, 1 / fps);
+    let raw = makeNotes(p, 1 / fps); const cont = makeContour(p, fps);
     stage = "テンポと拍"; st.textContent = "テンポと拍を調べています…"; await yieldUI();
     const src = buffers.drums || buffers.bass, dx = await renderMono(src, 11025), env = onsetEnv(dx, 11025, 128);
     lastDrum = { env, fps: 11025 / 128 }; lastKick = { env: onsetEnv(lowpass(lowpass(dx, 11025, 90), 11025, 90), 11025, 128), fps: 11025 / 128 };
     let { beats, period } = trackBeats(env, 11025 / 128);
     beats = extendBeats(beats, period, duration);
     beats = bestPhase(beats, raw.map(r => r.t0));
-    stage = "音符の整理"; tab = { beats, shift: 0, notes: [] };
+    stage = "音符の整理"; tab = { beats, shift: 0, notes: [], cont };
     // quantize to 16ths
     const bySlot = new Map();
     for (const r of raw) { const g = Math.round(timeToSlot(r.t0)), g1 = Math.max(g + 1, Math.round(timeToSlot(r.t1)));
@@ -847,13 +876,13 @@ async function buildTab() {
 }
 
 // ---------- save ----------
-async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, meter: tab.meter || 0, five: !!tab.five, fv: tab.fv || 0, manual: !!tab.manual, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
+async function saveTab() { if (!tab || !curSongId || curSongId === "tmp") return; try { const d = await idb(); const t = d.transaction("tabs", "readwrite"); const clean = { beats: tab.beats, shift: tab.shift || 0, downs: tab.downs || null, meter: tab.meter || 0, five: !!tab.five, fv: tab.fv || 0, manual: !!tab.manual, cont: tab.cont || null, notes: tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })) };
   t.objectStore("tabs").put({ id: curSongId, tab: clean }); } catch (e) { console.warn("save failed", e); } }
 async function loadTab(id) { try { const d = await Promise.race([idb(), new Promise((_, j) => setTimeout(() => j(0), 3000))]); return await new Promise(res => { const q = d.transaction("tabs").objectStore("tabs").get(id); q.onsuccess = () => res(q.result && q.result.tab); q.onerror = () => res(null); }); } catch (e) { return null; } }
 function tabSaveAs(id) { curSongId = id; saveTab(); }
 async function tabOnSong() {
   lastDrum = null; lastKick = null; lastMix = null;
-  tab = null; sel = -1; loop = null; closeSheet(); $("loopoff").hidden = true;
+  tab = null; sel = -1; loop = null; closeSheet(); $("loopoff").hidden = true; if (typeof rollClose === "function") rollClose();
   const id = curSongId; drawTab(); const t = id && id !== "tmp" ? await loadTab(id) : null;
   if (id !== curSongId) return;
   tab = t || null; setStrings(!!(tab && tab.five));
@@ -916,7 +945,8 @@ const rowH = () => STR.length > 4 ? 285 : 265;
 function drawTab() {
   const view = $("tabview"), keepTop = view.scrollTop; view.innerHTML = ""; tabRows = []; lastRow = -1;
   const has = !!tab;
-  ["gridbtns", "tabmode", "tabstrings", "tabfinger", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
+  ["gridbtns", "tabmode", "tabstrings", "tabroll", "tabfinger", "tabcopy", "tabredo", "tabfollowlab", "tabnote"].forEach(id => $(id).hidden = !has);
+  if (!has && typeof rollClose === "function") rollClose();
   $("tabmake").hidden = has; $("tabtext").hidden = true;
   if (!has) { $("tabinfo").textContent = ""; return; }
   if (!window.Vex) { $("tabstatus").textContent = "楽譜を描く部品を読みこめませんでした。ページを開き直してください。"; return; }
@@ -1168,7 +1198,7 @@ function clickTick() {
     clickNext++; }
 }
 function tabTick() {
-  clickTick();
+  clickTick(); if (typeof rollTick === "function") rollTick();
   if (loop && playing && now() >= loop.b) startAt(loop.a);
   if (!tab || !tabRows.length) return;
   const g = timeToSlot(now()), L = tabLayout; if (!L || !L.bars) return; const r = Math.floor(barAt(L.bars, g) / L.bpr);
@@ -1179,4 +1209,160 @@ function tabTick() {
   for (const n of tab.notes) if (n._els && n._els.length) { const on = playing && gi >= n.s && gi < n.s + n.len; if (n._on !== on) { n._on = on; n._els.forEach(e => e.classList.toggle("now", on)); } }
 }
 try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (tab) drawTab(); }); } catch (e) { }
+
+// ---------- piano roll (edit notes like MIDI; the TAB is re-fingered from it) ----------
+const RK = 38, RR = 18; // keyboard width, ruler height
+let roll = null; // {cw, rh, lo, hi, sel(note obj), drag, undo:[]}
+function rollRange() { const lo = STR[STR.length - 1].m; let hi = 55; for (const n of tab.notes) hi = Math.max(hi, n.m + 2); return { lo, hi: Math.min(hi, 43 + MAXF + 2) }; }
+function rollOpen() {
+  if (!tab) return; const r = rollRange();
+  roll = roll || { cw: 12, rh: 12, undo: [] }; roll.closed = false; roll.lo = r.lo; roll.hi = r.hi; roll.sel = null; roll.drag = null;
+  $("rollbox").hidden = false; $("tabroll").classList.add("on"); rollSize();
+  const g = Math.max(0, timeToSlot(now()) - 8); $("rollwrap").scrollLeft = g * roll.cw; rollSelInfo(); rollDraw();
+  if (!tab.cont) rollFindContour();
+}
+function rollClose() { roll = roll ? { cw: roll.cw, rh: roll.rh, undo: [] } : null; if (roll) roll.closed = true; $("rollbox").hidden = true; $("tabroll").classList.remove("on"); }
+function rollOpenNow() { return roll && !roll.closed && !$("rollbox").hidden; }
+function rollSlots() { return Math.max(16, Math.ceil(timeToSlot(duration)) + 4); }
+function rollSize() {
+  const w = $("rollwrap"), cv = $("rollcv"), dpr = window.devicePixelRatio || 1, vw = w.clientWidth, vh = RR + (roll.hi - roll.lo + 1) * roll.rh;
+  $("rollspace").style.width = (RK + rollSlots() * roll.cw) + "px"; cv.style.marginTop = (-1) + "px";
+  cv.style.width = vw + "px"; cv.style.height = vh + "px"; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); roll.vw = vw; roll.vh = vh; roll.dpr = dpr;
+}
+const isBlack = m => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+function rollY(m) { return RR + (roll.hi - m) * roll.rh; }
+function rollX(g) { return RK + g * roll.cw - $("rollwrap").scrollLeft; }
+function rollDraw() {
+  if (!rollOpenNow() || !tab) return; const cv = $("rollcv"), c = cv.getContext("2d"), C = themeColors(), cs = getComputedStyle(document.documentElement);
+  const col = k => cs.getPropertyValue(k).trim(), line = col("--line"), muted = col("--muted"), bass = col("--c-bass"), acc = col("--accent"), bg = col("--bg"), panel = col("--panel");
+  c.setTransform(roll.dpr, 0, 0, roll.dpr, 0, 0); c.clearRect(0, 0, roll.vw, roll.vh);
+  const sl = $("rollwrap").scrollLeft, g0 = Math.max(0, Math.floor(sl / roll.cw)), g1 = Math.ceil((sl + roll.vw) / roll.cw) + 1;
+  // pitch rows
+  for (let m = roll.lo; m <= roll.hi; m++) { const y = rollY(m); c.fillStyle = isBlack(m) ? line : bg; c.globalAlpha = isBlack(m) ? 0.45 : 1; c.fillRect(RK, y, roll.vw - RK, roll.rh); c.globalAlpha = 1;
+    if (((m % 12) + 12) % 12 === 0 || STR.some(s => s.m === m)) { c.fillStyle = line; c.fillRect(RK, y + roll.rh - 1, roll.vw - RK, 1); } }
+  // grid
+  const bars = barList(); let bi = barAt(bars, g0);
+  for (let g = g0; g <= g1; g++) { const x = rollX(g); if (x < RK) continue; while (bi + 1 < bars.length && bars[bi + 1].sb <= g) bi++;
+    const isBar = bars[bi] && bars[bi].sb === g, isBeat = (g - (bars[bi] ? bars[bi].sb : 0)) % 4 === 0;
+    c.fillStyle = isBar ? C.fg : line; c.globalAlpha = isBar ? 0.55 : isBeat ? 1 : 0.4; c.fillRect(Math.round(x), RR, 1, roll.vh - RR); c.globalAlpha = 1; }
+  // ruler
+  c.fillStyle = panel; c.fillRect(RK, 0, roll.vw - RK, RR); c.fillStyle = line; c.fillRect(RK, RR - 1, roll.vw - RK, 1);
+  c.font = "11px " + (col("--mono") || "monospace"); c.textBaseline = "middle";
+  for (let i = barAt(bars, g0); i < bars.length && bars[i].sb <= g1; i++) { const x = rollX(bars[i].sb); if (x < RK - 20) continue; c.fillStyle = C.fg; c.fillRect(Math.round(x), 0, 1, RR); c.fillStyle = muted; c.fillText(String(bars[i].no), x + 3, RR / 2); }
+  if (loop) { const x0 = rollX(loop.s0), x1 = rollX(loop.s1); c.fillStyle = acc; c.globalAlpha = 0.12; c.fillRect(Math.max(RK, x0), RR, x1 - Math.max(RK, x0), roll.vh - RR); c.globalAlpha = 1; }
+  // bass pitch line (what the separated bass actually plays)
+  if (tab.cont && $("r-cont").checked) { const ct = tab.cont, t0 = slotTime(g0), t1 = slotTime(g1); c.fillStyle = C.fg;
+    for (let i = Math.max(0, Math.floor(t0 * ct.fps)), e = Math.min(ct.m.length, Math.ceil(t1 * ct.fps)); i < e; i++) { if (!ct.m[i]) continue;
+      let mm = ct.m[i] / 100; const x = rollX(timeToSlot(i / ct.fps)); if (x < RK) continue; const y = rollY(mm) + roll.rh / 2;
+      if (y < RR || y > roll.vh) continue; c.globalAlpha = 0.15 + 0.5 * ct.a[i] / 255; c.fillRect(x - 1, y - 1, 3, 3); } c.globalAlpha = 1; }
+  // notes
+  const gi = Math.floor(timeToSlot(now()));
+  for (const n of tab.notes) { if (n.s + n.len < g0 || n.s > g1) continue; const x = rollX(n.s), w = Math.max(3, n.len * roll.cw - 1), y = rollY(n.m);
+    const on = playing && gi >= n.s && gi < n.s + n.len, isSel = roll.sel === n;
+    c.fillStyle = isSel ? acc : bass; c.globalAlpha = on || isSel ? 1 : 0.85; c.fillRect(Math.max(RK, x), y + 1, x + w - Math.max(RK, x), roll.rh - 2); c.globalAlpha = 1;
+    if (on && !isSel) { c.strokeStyle = C.fg; c.lineWidth = 1.5; c.strokeRect(x + 0.5, y + 1.5, w - 1, roll.rh - 3); }
+    if (w > 14 && x > RK && n.str != null) { c.fillStyle = isSel ? col("--accent-fg") : "#fff"; c.font = "10px " + (col("--mono") || "monospace"); c.fillText(w > 40 ? STR[n.str].n + "弦" + n.fret : String(n.fret), x + 2, y + roll.rh / 2 + 0.5); } }
+  // playhead
+  const px = rollX(timeToSlot(now())); if (px >= RK) { c.fillStyle = acc; c.fillRect(Math.round(px) - 1, 0, 2, roll.vh); }
+  // keyboard
+  c.fillStyle = panel; c.fillRect(0, 0, RK, roll.vh); c.fillStyle = line; c.fillRect(RK - 1, 0, 1, roll.vh);
+  for (let m = roll.lo; m <= roll.hi; m++) { const y = rollY(m); c.fillStyle = isBlack(m) ? muted : panel; c.globalAlpha = isBlack(m) ? 0.35 : 1; c.fillRect(0, y, RK - 1, roll.rh); c.globalAlpha = 1;
+    const pc = ((m % 12) + 12) % 12, st = STR.find(s => s.m === m);
+    if (pc === 0 || st) { c.fillStyle = st ? C.fg : muted; c.font = (st ? "600 " : "") + "10px " + (col("--mono") || "monospace"); c.fillText(NOTE_NAMES[pc] + (Math.floor(m / 12) - 1), 3, y + roll.rh / 2 + 0.5); } }
+}
+let rollRaf = 0; function rollRedraw() { if (!rollRaf) rollRaf = requestAnimationFrame(() => { rollRaf = 0; rollDraw(); }); }
+let rollLastG = -1;
+function rollTick() {
+  if (!rollOpenNow() || !tab) return; const g = timeToSlot(now());
+  if (playing && $("tabfollow").checked && !roll.drag) { const w = $("rollwrap"), x = RK + g * roll.cw - w.scrollLeft; if (x > roll.vw * 0.85 || x < RK) w.scrollLeft = Math.max(0, g * roll.cw - roll.vw * 0.2); }
+  if (playing || Math.floor(g * 4) !== rollLastG) { rollLastG = Math.floor(g * 4); rollRedraw(); }
+}
+function rollHit(ev) {
+  const r = $("rollcv").getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  const g = (x - RK + $("rollwrap").scrollLeft) / roll.cw, m = roll.hi - Math.floor((y - RR) / roll.rh);
+  let note = null, edge = false;
+  for (const n of tab.notes) { if (n.m !== m) continue; if (g >= n.s && g < n.s + n.len) { note = n; const xr = RK + (n.s + n.len) * roll.cw - $("rollwrap").scrollLeft; edge = xr - x < Math.min(10, n.len * roll.cw * 0.4); } }
+  return { x, y, g, m, note, edge };
+}
+function rollSnap() { return tab.notes.map(n => ({ s: n.s, len: n.len, m: n.m, str: n.str, fret: n.fret, t0: n.t0 })); }
+function rollPush() { roll.undo.push(rollSnap()); if (roll.undo.length > 100) roll.undo.shift(); $("r-undo").disabled = false; }
+let rollCommitT = 0;
+function rollCommit(keepSel) {
+  // one note per 16th; a note ends where the next one starts
+  const selN = keepSel || roll.sel, by = new Map();
+  for (const n of tab.notes) { const o = by.get(n.s); if (!o || n === selN) by.set(n.s, n); }
+  tab.notes = [...by.values()].sort((a, b) => a.s - b.s);
+  for (let i = 0; i < tab.notes.length; i++) { const n = tab.notes[i], nx = tab.notes[i + 1]; n.len = Math.max(1, nx ? Math.min(n.len, nx.s - n.s) : n.len); n.t0 = slotTime(n.s); }
+  if (!tab.notes.includes(roll.sel)) roll.sel = null;
+  assignFrets(tab.notes); tab.fv = FINGER_VER; tab.manual = false; saveTab(); rollSelInfo(); rollRedraw();
+  clearTimeout(rollCommitT); rollCommitT = setTimeout(() => { const keep = sel; drawTab(); sel = keep; refreshSel(); }, 250);
+}
+function rollSelInfo() {
+  const n = roll && roll.sel; $("r-hear").disabled = $("r-del").disabled = !n;
+  $("r-sel").textContent = n ? `${NOTE_NAMES[((n.m % 12) + 12) % 12]}${Math.floor(n.m / 12) - 1}・${n.str != null ? STR[n.str].n + "弦 " + n.fret + "フレット" : ""}・${barAt(barList(), n.s) + 1}小節` : "音を選んでいません";
+}
+let rollLastTap = { t: 0, n: null }, rollLen = 2;
+function rollDown(ev) {
+  if (!tab) return; ev.preventDefault(); const h = rollHit(ev), cv = $("rollcv"); cv.setPointerCapture(ev.pointerId);
+  if (h.y < RR) { const g = Math.max(0, Math.floor(h.g)); playFromSlot(g); return; }
+  if (h.y > roll.vh || h.x < RK) return;
+  if (h.note) {
+    const nowT = performance.now();
+    if (rollLastTap.n === h.note && nowT - rollLastTap.t < 350) { rollPush(); tab.notes.splice(tab.notes.indexOf(h.note), 1); roll.sel = null; rollLastTap = { t: 0, n: null }; rollCommit(); return; }
+    rollLastTap = { t: nowT, n: h.note };
+    roll.sel = h.note; rollSelInfo(); rollPush();
+    roll.drag = { kind: h.edge ? "len" : "move", n: h.note, g: h.g, m: h.m, s: h.note.s, len: h.note.len, nm: h.note.m, moved: false };
+    if (!h.edge) hear(h.note.m); rollRedraw(); return;
+  }
+  roll.drag = { kind: "pan", x: ev.clientX, sl: $("rollwrap").scrollLeft, g: h.g, m: h.m, moved: false }; cv.classList.add("grab");
+}
+function rollMove(ev) {
+  const d = roll && roll.drag; if (!d) return; ev.preventDefault();
+  if (d.kind === "pan") { const dx = ev.clientX - d.x; if (Math.abs(dx) > 5) d.moved = true; if (d.moved) $("rollwrap").scrollLeft = d.sl - dx; return; }
+  const h = rollHit(ev), dg = Math.round(h.g - d.g), dm = h.m - d.m;
+  if (d.kind === "len") { const nl = Math.max(1, d.len + dg); if (nl !== d.n.len) { d.n.len = nl; d.moved = true; rollRedraw(); } return; }
+  const ns = Math.max(0, d.s + dg), nm = Math.max(roll.lo, Math.min(roll.hi, d.nm + dm));
+  if (ns !== d.n.s || nm !== d.n.m) { if (nm !== d.n.m) hear(nm); d.n.s = ns; d.n.m = nm; d.moved = true; rollRedraw(); }
+}
+function rollUp(ev) {
+  const d = roll && roll.drag; if (!d) return; roll.drag = null; $("rollcv").classList.remove("grab");
+  if (d.kind === "pan") { if (!d.moved && d.m >= roll.lo && d.m <= roll.hi) { // add a note
+      rollPush(); const g = Math.max(0, Math.floor(d.g)), n = { s: g, len: rollLen, m: d.m, t0: slotTime(g) };
+      tab.notes.push(n); roll.sel = n; hear(n.m); rollCommit(n); } return; }
+  if (d.moved) { if (d.kind === "len") rollLen = d.n.len; rollCommit(d.n); } else roll.undo.pop(), $("r-undo").disabled = !roll.undo.length;
+}
+async function rollFindContour() {
+  if (!buffers.bass || roll.finding) return; roll.finding = true; const st = $("rollstatus");
+  try { const sr = 8000, hop = 96, bx = await renderMono(buffers.bass, sr);
+    const p = await detectPitch(bx, sr, hop, f => st.textContent = `ベースの線を調べています… ${Math.round(f * 100)}%`);
+    if (tab) { tab.cont = makeContour(p, sr / hop); saveTab(); } st.textContent = ""; rollRedraw();
+  } catch (e) { st.textContent = "ベースの線を出せませんでした。"; }
+  roll.finding = false;
+}
+$("tabroll").onclick = () => { if (rollOpenNow()) rollClose(); else rollOpen(); };
+$("r-close").onclick = rollClose;
+$("r-zin").onclick = () => rollZoom(1.4); $("r-zout").onclick = () => rollZoom(1 / 1.4);
+function rollZoom(f) { const w = $("rollwrap"), mid = (w.scrollLeft + w.clientWidth / 2 - RK) / roll.cw; roll.cw = Math.max(4, Math.min(48, roll.cw * f)); rollSize(); w.scrollLeft = mid * roll.cw - w.clientWidth / 2 + RK; rollDraw(); }
+$("r-hear").onclick = () => roll.sel && hear(roll.sel.m);
+$("r-del").onclick = () => { if (!roll.sel) return; rollPush(); tab.notes.splice(tab.notes.indexOf(roll.sel), 1); roll.sel = null; rollCommit(); };
+$("r-undo").onclick = rollUndo;
+function rollUndo() { if (!roll.undo.length) return; tab.notes = roll.undo.pop(); roll.sel = null; $("r-undo").disabled = !roll.undo.length; rollCommit(); }
+$("r-cont").onchange = rollRedraw;
+$("rollwrap").addEventListener("scroll", rollRedraw);
+{ const cv = $("rollcv"); cv.addEventListener("pointerdown", rollDown); cv.addEventListener("pointermove", rollMove); cv.addEventListener("pointerup", rollUp); cv.addEventListener("pointercancel", rollUp); }
+window.addEventListener("resize", () => { if (rollOpenNow()) { rollSize(); rollDraw(); } });
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rollRedraw); } catch (e) { }
+document.addEventListener("keydown", e => {
+  if (!rollOpenNow() || !tab) return; const t = e.target, tag = t && t.tagName; if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && t.type !== "checkbox")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); rollUndo(); return; }
+  const n = roll.sel; if (!n) return; let done = true;
+  if (e.key === "ArrowUp") { rollPush(); n.m = Math.min(roll.hi, n.m + (e.shiftKey ? 12 : 1)); hear(n.m); }
+  else if (e.key === "ArrowDown") { rollPush(); n.m = Math.max(roll.lo, n.m - (e.shiftKey ? 12 : 1)); hear(n.m); }
+  else if (e.key === "ArrowLeft") { rollPush(); if (e.shiftKey) n.len = Math.max(1, n.len - 1); else n.s = Math.max(0, n.s - 1); }
+  else if (e.key === "ArrowRight") { rollPush(); if (e.shiftKey) n.len++; else n.s++; }
+  else if (e.key === "Delete" || e.key === "Backspace") { rollPush(); tab.notes.splice(tab.notes.indexOf(n), 1); roll.sel = null; }
+  else if (e.key === "Escape") { roll.sel = null; rollSelInfo(); rollRedraw(); done = false; e.preventDefault(); }
+  else done = false;
+  if (done) { e.preventDefault(); rollCommit(n); }
+});
 </script>
